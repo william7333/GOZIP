@@ -30,7 +30,7 @@ from typing import Dict, List, Optional, Tuple
 
 # 프로젝트 루트 경로 찾기 (SKN18-FINAL-1TEAM)
 current_file = Path(__file__).resolve()
-project_root = current_file.parent.parent.parent.parent  # scripts/dataCrawling/피터팬 매물 데이터 → 프로젝트 루트
+project_root = current_file.parent.parent.parent.parent  # scripts/01_crawling/peterpan → 프로젝트 루트
 
 # .env 파일 로드
 try:

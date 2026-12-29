@@ -13,13 +13,12 @@ class UserAdmin(BaseUserAdmin):
     """사용자 Admin"""
     list_display = ['email', 'username', 'is_new_user', 'survey_completed', 'job_type', 'date_joined']
     list_filter = ['is_new_user', 'survey_completed', 'job_type', 'is_staff', 'is_active']
-    search_fields = ['email', 'username', 'google_id']
+    search_fields = ['email', 'username']
     ordering = ['-date_joined']
     readonly_fields = BASE_USER_READONLY_FIELDS + ('profile_image_file', 'profile_image_mime')
 
     fieldsets = BaseUserAdmin.fieldsets + (
-        ('구글 로그인 정보', {'fields': ('google_id', 'profile_image')}),
-        ('프로필 이미지', {'fields': ('profile_image_file', 'profile_image_mime')}),
+        ('프로필 이미지', {'fields': ('profile_image', 'profile_image_file', 'profile_image_mime')}),
         ('사용자 상태', {'fields': ('is_new_user', 'survey_completed', 'job_type')}),
     )
 

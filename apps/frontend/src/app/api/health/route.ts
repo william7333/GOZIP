@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 /**
- * Health check endpoint for AWS ALB/ECS
+ * Health check endpoint
  * Returns 200 OK if the service is healthy
  */
 export async function GET() {

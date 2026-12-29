@@ -83,13 +83,12 @@ def clear_conversation_history(session_id: str):
 def get_redis_client():
     """Get Redis client with support for both REDIS_URL and individual env vars.
     
-    In production (AWS ElastiCache), use REDIS_URL.
+    Use REDIS_URL to override the Redis host and port.
     In development (Docker), use REDIS_HOST and REDIS_PORT.
     """
     redis_url = os.getenv("REDIS_URL")
     
     if redis_url:
-        # Production: Use REDIS_URL (e.g., redis://elasticache-endpoint:6379/0)
         return redis.from_url(redis_url, decode_responses=True)
     else:
         # Development: Use individual environment variables

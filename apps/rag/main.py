@@ -19,7 +19,7 @@ from pythonjsonlogger import jsonlogger
 # JSON Logging Configuration (Requirements 5.2, 5.3)
 # =============================================================================
 def setup_json_logging():
-    """Configure JSON-formatted logging for CloudWatch Logs compatibility."""
+    """Configure JSON-formatted logging."""
     log_format = os.getenv("LOG_FORMAT", "json")
     log_level = os.getenv("LOG_LEVEL", "INFO")
     
@@ -35,7 +35,7 @@ def setup_json_logging():
     handler = logging.StreamHandler(sys.stdout)
     
     if log_format == "json":
-        # JSON formatter for production (CloudWatch)
+        # JSON formatter
         formatter = jsonlogger.JsonFormatter(
             fmt="%(timestamp)s %(level)s %(name)s %(message)s",
             rename_fields={"levelname": "level", "asctime": "timestamp"},
@@ -86,7 +86,7 @@ app.add_middleware(
 
 
 # =============================================================================
-# Health Check Endpoints for AWS ECS/ALB
+# Health Check Endpoints
 # =============================================================================
 
 @app.get("/health")
@@ -148,7 +148,8 @@ import requests
 def send_search_log(session_id: str, query: str, filters: dict, search_strategy: str, result_count: int):
     """Django 백엔드로 검색 로그 전송"""
     try:
-        url = "http://localhost:8000/api/search/log/"
+        backend = os.getenv("SERVER_API_URL", "http://localhost:8000")
+        url = f"{backend}/api/search/log/"
         payload = {
             "session_id": session_id,
             "query": query,

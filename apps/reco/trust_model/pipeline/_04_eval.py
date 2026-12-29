@@ -9,11 +9,7 @@ import pandas as pd
 from pathlib import Path
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 
-# Docker 환경에서는 /app으로 마운트됨
-if Path("/app/trust_model").exists():
-    MODEL_TEMP_PATH = "/app/trust_model/temp_trained_models.pkl"
-else:
-    MODEL_TEMP_PATH = "apps/reco/trust_model/temp_trained_models.pkl"
+from paths import MODEL_TEMP_PATH, MODEL_DIR
 
 
 def load_temp_model():
@@ -50,7 +46,7 @@ def evaluate_model(models, X_train, y_train, X_test, y_test, cv_results=None):
         print(f"▶ Train Accuracy: {train_acc:.4f}")
         print(f"▶ Test Accuracy:  {test_acc:.4f}")
         print(f"▶ 과적합 정도:     {train_acc - test_acc:.4f}")
-        
+
         # CV 결과가 있으면 출력
         if cv_results and name in cv_results:
             cv_mean = cv_results[name]['cv_mean']
@@ -63,15 +59,15 @@ def evaluate_model(models, X_train, y_train, X_test, y_test, cv_results=None):
 
         print("▶ Test Confusion Matrix:")
         cm = confusion_matrix(y_test, test_preds)
-        
+
         # 등급 라벨 (실제 데이터에 맞게 조정)
         labels = sorted(y_test.unique())
-        
+
         # 혼동행렬을 보기 좋게 출력
         print("\n" + " " * 12 + "예측")
         print(" " * 8 + "  ".join([f"{label:>6}" for label in labels]))
         print(" " * 6 + "-" * (8 * len(labels) + 4))
-        
+
         for i, label in enumerate(labels):
             if i == len(labels) // 2:
                 row_label = f"실제 {label} |"
@@ -87,7 +83,7 @@ def evaluate_model(models, X_train, y_train, X_test, y_test, cv_results=None):
             "test_accuracy": test_acc,
             "overfitting": train_acc - test_acc
         }
-        
+
         # CV 결과 추가
         if cv_results and name in cv_results:
             result_dict.update({
@@ -95,7 +91,7 @@ def evaluate_model(models, X_train, y_train, X_test, y_test, cv_results=None):
                 "cv_std": cv_results[name]['cv_std'],
                 "cv_vs_test": cv_results[name]['cv_mean'] - test_acc
             })
-        
+
         results.append(result_dict)
 
     return pd.DataFrame(results)
@@ -117,13 +113,10 @@ def main():
     # 2) 평가
     eval_df = evaluate_model(models, X_train, y_train, X_test, y_test, cv_results)
 
-    # 3) 평가 결과 저장 (주석 처리)
-    # Path("apps/reco/models/trust_model/results").mkdir(parents=True, exist_ok=True)
-    # eval_path = "apps/reco/models/trust_model/results/model_eval_results.csv"
-    # eval_df.to_csv(eval_path, index=False, encoding="utf-8-sig")
+    eval_df.to_csv(MODEL_DIR / "model_eval_results.csv", index=False, encoding="utf-8-sig")
 
     print("✅ 모델 평가 완료\n")
-    
+
     # 4) CV 기준 최고 모델 출력
     if 'cv_mean' in eval_df.columns:
         best_cv_idx = eval_df['cv_mean'].idxmax()

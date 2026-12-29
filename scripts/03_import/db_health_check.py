@@ -49,7 +49,7 @@ class DatabaseHealthCheck:
         print(f"\n✗ Neo4j 연결 실패: 최대 재시도 횟수 초과")
         print(f"  연결 URL 확인: {uri}")
         print(f"  자격 증명 확인: 사용자={user}")
-        print(f"  Neo4j 컨테이너가 실행 중인지 확인하세요: docker-compose ps")
+        print(f"  Neo4j 컨테이너가 실행 중인지 확인하세요: docker compose ps")
         sys.exit(1)
     
     @staticmethod
@@ -95,7 +95,7 @@ class DatabaseHealthCheck:
         print(f"  연결 정보 확인: {host}:{port}")
         print(f"  데이터베이스: {dbname}")
         print(f"  사용자: {user}")
-        print(f"  PostgreSQL 컨테이너가 실행 중인지 확인하세요: docker-compose ps")
+        print(f"  PostgreSQL 컨테이너가 실행 중인지 확인하세요: docker compose ps")
         sys.exit(1)
     
     @staticmethod
@@ -134,5 +134,5 @@ class DatabaseHealthCheck:
         
         print(f"\n✗ Elasticsearch 연결 실패: 최대 재시도 횟수 초과")
         print(f"  연결 정보 확인: {host}:{port}")
-        print(f"  Elasticsearch 컨테이너가 실행 중인지 확인하세요: docker-compose ps")
+        print(f"  Elasticsearch 컨테이너가 실행 중인지 확인하세요: docker compose ps")
         raise ConnectionError(f"Elasticsearch 연결 실패: {host}:{port}")

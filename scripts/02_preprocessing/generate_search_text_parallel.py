@@ -1,26 +1,4 @@
-"""
-OpenAI API를 사용하여 매물 데이터에 search_text와 style_tags 생성 (병렬 처리 버전)
-
-=============================================================================
-# 설정
-MODEL = "gpt-5-mini"
-CONCURRENT_LIMIT = 100   # 동시 처리 수 (배치당)
-SAVE_INTERVAL = 100     # 저장 간격
-
-# 1. scripts/ES전처리 폴더로 이동
-cd scripts\ES전처리
-
-# 2. uv로 가상환경 생성
-uv venv
-
-# 3. 패키지 설치
-uv pip install -r requirements.txt
-
-# 4. 스크립트 실행
-.venv\Scripts\python.exe generate_search_text_parallel.py
-
-=============================================================================
-"""
+"""OpenAI API로 매물의 search_text와 style_tags를 병렬 생성한다."""
 
 import os
 import re

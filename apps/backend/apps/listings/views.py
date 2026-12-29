@@ -1,7 +1,8 @@
+import math
+
 from rest_framework import viewsets, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from django_filters.rest_framework import DjangoFilterBackend
 from .models import Land, PriceClassificationResult
 from .serializers import LandSerializer, LandListSerializer
 from .utils.price_utils import get_price_display
@@ -527,7 +528,6 @@ class LandViewSet(viewsets.ReadOnlyModelViewSet):
             bulk_temps = {}
 
         # 각 후보 매물과의 유사도 계산
-        import numpy as np
         similarities = []
         
         for candidate in candidates:
@@ -545,7 +545,7 @@ class LandViewSet(viewsets.ReadOnlyModelViewSet):
             ]
             
             # 유클리드 거리 계산
-            distance = np.linalg.norm(np.array(current_vector) - np.array(candidate_vector))
+            distance = math.dist(current_vector, candidate_vector)
             
             similarities.append({
                 'land': candidate,

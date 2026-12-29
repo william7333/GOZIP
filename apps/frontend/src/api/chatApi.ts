@@ -18,10 +18,7 @@ export interface ChatResponse {
   session_id: string;
 }
 
-const isProduction = process.env.NODE_ENV === 'production';
-const RAG_BASE_URL = isProduction
-  ? 'https://goziphouse.com/rag'
-  : (process.env.NEXT_PUBLIC_RAG_URL || 'http://localhost:8001');
+const RAG_BASE_URL = process.env.NEXT_PUBLIC_RAG_URL || 'http://localhost:8001';
 
 export const sendChatQuestion = async (question: string, sessionId?: string): Promise<ChatResponse> => {
   try {

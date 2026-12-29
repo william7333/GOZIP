@@ -73,8 +73,3 @@ class ESClient:
             return cls._instance.ping()
         except Exception:
             return False
-    
-    @classmethod
-    def reset(cls) -> None:
-        """클라이언트 인스턴스 리셋 (테스트용)"""
-        cls._instance = None

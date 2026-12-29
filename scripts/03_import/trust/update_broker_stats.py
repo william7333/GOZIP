@@ -26,7 +26,7 @@ def update_broker_stats():
     # 1. CSV 로드
     # 경로 우선순위: /app/data (Docker) → data (상대 경로)
     possible_paths = [
-        '/app/data/brokerInfo/grouped_offices.csv',  # Docker (로컬 + AWS)
+        '/app/data/brokerInfo/grouped_offices.csv',  # Docker
         'data/brokerInfo/grouped_offices.csv'        # 상대 경로
     ]
     

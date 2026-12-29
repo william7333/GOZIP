@@ -4,7 +4,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework_simplejwt.views import TokenRefreshView
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .models import (
@@ -12,81 +12,25 @@ from .models import (
     Wishlist, WishlistHistory, PreferenceSurvey
 )
 from .serializers import (
-    UserSerializer, GoogleLoginSerializer, PreferenceSurveySerializer,
+    UserSerializer, RegisterSerializer, PreferenceSurveySerializer,
     SearchHistorySerializer, ListingViewHistorySerializer,
     WishlistSerializer, LoginHistorySerializer, EmailPasswordLoginSerializer
 )
 
 
-class GoogleLoginView(APIView):
-    """
-    구글 로그인/회원가입 처리
-    - NextAuth에서 구글 인증 후 백엔드로 전송
-    - 신규 사용자면 생성, 기존 사용자면 로그인
-    - JWT 토큰 발급
-    """
+class RegisterView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []
 
     def post(self, request):
-        serializer = GoogleLoginSerializer(data=request.data)
+        serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-
-        email = serializer.validated_data['email']
-        name = serializer.validated_data['name']
-        image = serializer.validated_data.get('image', '')
-        google_id = serializer.validated_data['googleId']
-
-        # 사용자 조회 또는 생성
-        user, created = User.objects.get_or_create(
-            email=email,
-            defaults={
-                'username': email.split('@')[0],
-                'google_id': google_id,
-                'profile_image': image,
-                'first_name': name.split()[0] if name else '',
-                'last_name': ' '.join(name.split()[1:]) if len(name.split()) > 1 else '',
-                'is_new_user': True,
-            }
-        )
-
-        if created:
-            user.set_unusable_password()
-            user.save()
-        else:
-            # 기존 사용자 정보 업데이트
-            user.profile_image = image
-            user.google_id = google_id
-            user.save()
-
-        # 로그인 이력 저장
-        LoginHistory.objects.create(
-            user=user,
-            action='login',
-            ip_address=self.get_client_ip(request),
-            user_agent=request.META.get('HTTP_USER_AGENT', '')
-        )
-
-        # JWT 토큰 발급
-        refresh = RefreshToken.for_user(user)
-
-        return Response({
-            'user': UserSerializer(user).data,
-            'tokens': {
-                'access': str(refresh.access_token),
-                'refresh': str(refresh),
-            },
-            'isNewUser': user.is_new_user,
-            'surveyCompleted': user.survey_completed,
-        }, status=status.HTTP_200_OK)
-
-    def get_client_ip(self, request):
-        """클라이언트 IP 주소 추출"""
-        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-        if x_forwarded_for:
-            ip = x_forwarded_for.split(',')[0]
-        else:
-            ip = request.META.get('REMOTE_ADDR')
-        return ip
+        try:
+            with transaction.atomic():
+                serializer.save()
+        except IntegrityError:
+            return Response({'detail': '이미 등록된 계정입니다.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(status=status.HTTP_201_CREATED)
 
 
 class CurrentUserView(APIView):
@@ -323,19 +267,14 @@ class EmailPasswordLoginView(APIView):
         email = serializer.validated_data['email']
         password = serializer.validated_data['password']
 
-        user = authenticate(request=request, username=email, password=password)
-        bypass_password = False
-
+        # 기존 계정의 이메일 대소문자를 유지하면서 Django에서 비밀번호를 검증한다.
+        login_email = User.objects.filter(email__iexact=email).values_list('email', flat=True).first()
+        user = authenticate(request=request, username=login_email or email, password=password)
         if user is None:
-            user_obj = User.objects.filter(email=email).first()
-            if user_obj and user_obj.google_id and not user_obj.has_usable_password():
-                user = user_obj
-                bypass_password = True
-            else:
-                return Response(
-                    {'detail': '이메일 또는 비밀번호가 올바르지 않습니다.'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+            return Response(
+                {'detail': '이메일 또는 비밀번호가 올바르지 않습니다.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         LoginHistory.objects.create(
             user=user,

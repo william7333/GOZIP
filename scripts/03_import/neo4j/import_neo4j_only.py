@@ -1,6 +1,6 @@
 """
 Neo4j 데이터만 Import하는 스크립트
-PostgreSQL 제외, Neo4j 노드 + 관계만 생성
+PostgreSQL 매물번호를 읽어 Neo4j 노드와 관계 생성
 """
 import sys
 import os

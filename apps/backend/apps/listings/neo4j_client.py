@@ -92,19 +92,3 @@ class Neo4jClient:
                     logger.error(f"Neo4j 드라이버 종료 중 오류: {e}")
                 finally:
                     cls._driver = None
-    
-    @classmethod
-    def reset(cls) -> None:
-        """
-        테스트용: 싱글톤 인스턴스 초기화
-        
-        주의: 이 메서드는 테스트 목적으로만 사용해야 합니다.
-        """
-        with cls._lock:
-            if cls._driver is not None:
-                try:
-                    cls._driver.close()
-                except Exception:
-                    pass
-                cls._driver = None
-            cls._instance = None

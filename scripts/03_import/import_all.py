@@ -2,7 +2,7 @@
 """
 통합 데이터 Import 스크립트
 
-Neo4j, PostgreSQL, Elasticsearch에 데이터를 일괄 적재합니다.
+PostgreSQL, Neo4j, Elasticsearch에 데이터를 일괄 적재합니다.
 
 Usage:
     // 전체 Import
@@ -186,9 +186,9 @@ def main():
         elif args.only == "price":
             import_price_classification()
         else:
-            # 전체 Import (순서: Neo4j → PostgreSQL → Elasticsearch)
-            import_neo4j()
+            # 전체 Import (순서: PostgreSQL → Neo4j → Elasticsearch)
             import_postgres()
+            import_neo4j()
             import_elasticsearch()
         
         elapsed = time.time() - start_time

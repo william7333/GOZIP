@@ -1,5 +1,8 @@
 import base64
 from typing import Tuple
+from uuid import uuid4
+
+from django.contrib.auth.password_validation import validate_password
 
 from rest_framework import serializers
 from .models import (
@@ -17,11 +20,11 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             'id', 'email', 'username', 'first_name', 'last_name',
-            'google_id', 'profile_image', 'profile_image_data', 'profile_image_mime',
+            'profile_image', 'profile_image_data', 'profile_image_mime',
             'is_new_user', 'survey_completed', 'job_type', 'date_joined', 'updated_at',
             'profile_image_upload',
         ]
-        read_only_fields = ['id', 'google_id', 'date_joined', 'updated_at', 'profile_image_data']
+        read_only_fields = ['id', 'email', 'date_joined', 'updated_at', 'profile_image_data']
 
     def get_profile_image_data(self, obj: User):
         if obj.profile_image_file:
@@ -52,14 +55,6 @@ class UserSerializer(serializers.ModelSerializer):
             mime = header.split(';')[0].replace('data:', '') or 'application/octet-stream'
             return mime, encoded
         return 'application/octet-stream', value
-
-
-class GoogleLoginSerializer(serializers.Serializer):
-    """구글 로그인 요청 시리얼라이저"""
-    email = serializers.EmailField(required=True)
-    name = serializers.CharField(required=True, max_length=255)
-    image = serializers.URLField(required=False, allow_blank=True)
-    googleId = serializers.CharField(required=True, max_length=255)
 
 
 class PreferenceSurveySerializer(serializers.ModelSerializer):
@@ -115,4 +110,22 @@ class LoginHistorySerializer(serializers.ModelSerializer):
 
 class EmailPasswordLoginSerializer(serializers.Serializer):
     email = serializers.EmailField(required=True)
-    password = serializers.CharField(required=True, trim_whitespace=False)
+    password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=128)
+
+
+class RegisterSerializer(EmailPasswordLoginSerializer):
+    def validate_email(self, value):
+        email = value.lower()
+        if User.objects.filter(email__iexact=email).exists():
+            raise serializers.ValidationError("이미 등록된 이메일입니다.")
+        return email
+
+    def validate(self, attrs):
+        validate_password(attrs['password'], user=User(email=attrs['email']))
+        return attrs
+
+    def create(self, validated_data):
+        name = validated_data['email'].split('@')[0][:120]
+        if User.objects.filter(username=name).exists():
+            name = f"{name}-{uuid4().hex[:8]}"
+        return User.objects.create_user(username=name, **validated_data)

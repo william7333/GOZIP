@@ -124,6 +124,7 @@ export default function Comparison({ lands, land1, land2 }: ComparisonProps) {
     })
   }, [userPriorities])
 
+  const [activeTab, setActiveTab] = useState<"info" | "temp">("info")
   // 매물이 2개 미만일 때
   if (compareData.length < 2) {
     return (
@@ -142,8 +143,6 @@ export default function Comparison({ lands, land1, land2 }: ComparisonProps) {
     setLikedStates(prev => ({ ...prev, [landId]: !prev[landId] }))
   }
 
-  // 탭 상태 (info: 매물정보, temp: 온도정보)
-  const [activeTab, setActiveTab] = useState<'info' | 'temp'>('info')
 
   // 그리드 컬럼 개수 결정 (2개 또는 3개)
   const gridCols = compareData.length === 2 ? 'grid-cols-2' : 'grid-cols-3'

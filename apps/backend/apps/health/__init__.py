@@ -1,1 +1,1 @@
-# Health check app for AWS ECS/ALB monitoring
+# Health check app

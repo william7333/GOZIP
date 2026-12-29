@@ -26,7 +26,7 @@ IS_DOCKER = os.path.exists("/app") or os.path.exists("/data")
 
 if IS_DOCKER:
     # Docker 환경 (scripts 컨테이너)
-    # 스크립트가 /app/03_import/price_model에 위치
+    # 스크립트가 /app/scripts/03_import/price_model에 위치
     SCRIPT_DIR = Path(__file__).resolve().parent
     MODEL_DIR = SCRIPT_DIR  # 모델 파일이 스크립트와 같은 디렉토리에 있음
     DATA_DIR = Path("/app/data")

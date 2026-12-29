@@ -438,9 +438,9 @@ export default function LandDetail({ landId }: LandDetailProps) {
                           land.broker.trust_score === 'B' ? 'text-gray-500' :
                             'text-amber-700'
                           }`}>
-                          '{land.broker.trust_score === 'A' ? '골드(A등급)' :
+                          ‘{land.broker.trust_score === 'A' ? '골드(A등급)' :
                             land.broker.trust_score === 'B' ? '실버(B등급)' :
-                              '브론즈(C등급)'}'
+                              '브론즈(C등급)'}’
                         </span> 등급으로 분류됩니다.
                       </p>
 
@@ -540,7 +540,7 @@ export default function LandDetail({ landId }: LandDetailProps) {
                         해당 매물은 서울특별시 법정동 건물용도별 평당가로<br />
                         분석했을 때{' '}
                         <strong className={getPriceBadgeColor(land.price_prediction.predicted_label_kr)}>
-                          '{land.price_prediction.predicted_label_kr}'
+                          ‘{land.price_prediction.predicted_label_kr}’
                         </strong>
                         으로 분류됩니다.
                       </p>

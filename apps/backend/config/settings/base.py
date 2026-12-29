@@ -53,6 +53,10 @@ if not DEBUG:
 
 # Custom User Model
 AUTH_USER_MODEL = "users.User"
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": f"django.contrib.auth.password_validation.{validator}"}
+    for validator in ("MinimumLengthValidator", "CommonPasswordValidator", "NumericPasswordValidator")
+]
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -68,8 +72,6 @@ INSTALLED_APPS = [
     # Local apps
     "apps.users",
     "apps.listings",
-    "apps.recommend",
-    "apps.graph",
     "apps.community",
     "apps.search",
     "apps.health",
@@ -107,40 +109,18 @@ TEMPLATES = [
 # =============================================================================
 # Database Configuration (Requirements 3.1, 3.2)
 # =============================================================================
-# Support both DATABASE_URL (production) and individual env vars (development)
-DATABASE_URL = os.getenv("DATABASE_URL")
-
-if DATABASE_URL:
-    # Parse DATABASE_URL for production (AWS RDS, etc.)
-    # Format: postgres://user:password@host:port/dbname
-    import urllib.parse
-    url = urllib.parse.urlparse(DATABASE_URL)
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": url.path[1:],  # Remove leading '/'
-            "USER": url.username,
-            "PASSWORD": url.password,
-            "HOST": url.hostname,
-            "PORT": url.port or 5432,
-            "CONN_MAX_AGE": 60,
-            "CONN_HEALTH_CHECKS": True,
-        }
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.getenv("POSTGRES_DB"),
+        "USER": os.getenv("POSTGRES_USER"),
+        "PASSWORD": os.getenv("POSTGRES_PASSWORD"),
+        "HOST": os.getenv("POSTGRES_HOST"),
+        "PORT": os.getenv("POSTGRES_PORT"),
+        "CONN_MAX_AGE": 60,
+        "CONN_HEALTH_CHECKS": True,
     }
-else:
-    # Individual environment variables for development
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.getenv("POSTGRES_DB"),
-            "USER": os.getenv("POSTGRES_USER"),
-            "PASSWORD": os.getenv("POSTGRES_PASSWORD"),
-            "HOST": os.getenv("POSTGRES_HOST"),
-            "PORT": os.getenv("POSTGRES_PORT"),
-            "CONN_MAX_AGE": 60,
-            "CONN_HEALTH_CHECKS": True,
-        }
-    }
+}
 
 # Neo4j 설정 (Django 백엔드에서 GraphDB 접근 시 사용)
 NEO4J_URI = os.getenv("NEO4J_URI", "bolt://neo4j:7687")      # Neo4j 접속 주소
@@ -213,14 +193,10 @@ else:
 
 CORS_ALLOW_CREDENTIALS = True
 
-# Google OAuth 설정
-GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
-GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET")
-
 # =============================================================================
 # Logging Configuration (Requirements 5.1, 5.3)
 # =============================================================================
-# JSON-formatted logging for CloudWatch Logs compatibility
+# JSON-formatted logging
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

@@ -311,7 +311,7 @@ export default function Chatbot({ onRecommendLands, onChatbotRecommend, onChatSt
       if (onChatbotRecommend && (landIds.length > 0 || hasValidFilter)) {
         onChatbotRecommend({
           landIds,
-          filterInfo: hasValidFilter ? data.filter_info : null,
+          filterInfo: hasValidFilter ? data.filter_info ?? null : null,
           properties: data.properties || []
         });
         setLatestProperties(data.properties || []);

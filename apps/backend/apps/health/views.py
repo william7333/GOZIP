@@ -1,5 +1,5 @@
 """
-Health check endpoints for AWS ECS/ALB monitoring.
+Health check endpoints.
 
 Provides:
 - /health: Simple liveness check (always returns 200 OK)

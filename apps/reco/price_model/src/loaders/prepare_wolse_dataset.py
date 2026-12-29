@@ -1,28 +1,15 @@
 import pandas as pd
 from pathlib import Path
-import os
-
-<<<<<<< HEAD:apps/reco/models/price_model/prepare_wolse_dataset.py
-# Docker 환경에서는 /data가 마운트됨, 로컬에서는 프로젝트 루트/data
-if Path("/data/actual_transaction_price").exists():
-    # Docker 환경: ./data:/data:ro 로 마운트됨
-    BASE_DIR = Path("/data/actual_transaction_price")
+if __package__:
+    from .paths import DEFAULT_DATA_DIR
 else:
-    # 로컬 환경: apps/reco/models/price_model/prepare_wolse_dataset.py
-    REPO_ROOT = Path(__file__).resolve().parents[4]
-    BASE_DIR = REPO_ROOT / "data" / "actual_transaction_price"
-=======
-# 이 파일 위치 기준으로 프로젝트 루트 찾기
-# loaders/ -> src/ -> price_model/ -> reco/ -> apps/ -> SKN18-FINAL-1TEAM (6개 parent)
-REPO_ROOT = Path(__file__).resolve().parents[5]
-BASE_DIR = REPO_ROOT / "data" / "actual_transaction_price"
->>>>>>> ebd2c7930b7a1f006d5e9868a05e7c6a4588b468:apps/reco/price_model/src/loaders/prepare_wolse_dataset.py
+    from paths import DEFAULT_DATA_DIR
 
 
 # -------------------------------
 # 1) 금리 데이터 통합 함수
 # -------------------------------
-def merge_rate_files():
+def merge_rate_files(base_dir):
     """
     4개의 금리 관련 CSV 파일을 통합하여 하나의 파일로 생성
     """
@@ -32,7 +19,7 @@ def merge_rate_files():
 
     # 1. 소비자물가상승률 로드
     print("1. 소비자물가상승률 데이터 로드 중...")
-    cpi = pd.read_csv(BASE_DIR / "소비자물가상승률_24.08_25.11.csv", encoding="utf-8-sig")
+    cpi = pd.read_csv(base_dir / "소비자물가상승률_24.08_25.11.csv", encoding="utf-8-sig")
     cpi.columns = [c.strip() for c in cpi.columns]
 
     # 날짜 컬럼 YYYY-MM 형식으로 변환
@@ -51,7 +38,7 @@ def merge_rate_files():
 
     # 2. 시장금리 로드
     print("2. 시장금리 데이터 로드 중...")
-    market = pd.read_csv(BASE_DIR / "시장금리(월,분기,년)_24.8~25.11.csv", encoding="utf-8-sig")
+    market = pd.read_csv(base_dir / "시장금리(월,분기,년)_24.8~25.11.csv", encoding="utf-8-sig")
     market.columns = [c.strip() for c in market.columns]
 
     # 날짜 컬럼 변환 (2024/08 → 2024-08)
@@ -90,7 +77,7 @@ def merge_rate_files():
 
     # 3. 예금은행 대출금리 로드
     print("3. 예금은행 대출금리 데이터 로드 중...")
-    loan = pd.read_csv(BASE_DIR / "예금은행_대출금리_신규취급액_기준__24.8~25.10.csv", encoding="utf-8-sig")
+    loan = pd.read_csv(base_dir / "예금은행_대출금리_신규취급액_기준__24.8~25.10.csv", encoding="utf-8-sig")
     loan.columns = [c.strip() for c in loan.columns]
 
     # 날짜 컬럼 변환
@@ -129,7 +116,7 @@ def merge_rate_files():
 
     # 4. 한국은행 기준금리 로드
     print("4. 한국은행 기준금리 데이터 로드 중...")
-    base = pd.read_csv(BASE_DIR / "한국은행_기준금리(24.08~25.10).csv", encoding="utf-8-sig")
+    base = pd.read_csv(base_dir / "한국은행_기준금리(24.08~25.10).csv", encoding="utf-8-sig")
     base.columns = [c.strip() for c in base.columns]
 
     # 날짜 컬럼 변환
@@ -174,7 +161,7 @@ def merge_rate_files():
     merged_wide = merged_wide.rename(columns=rename_map)
 
     # 저장
-    output_path = BASE_DIR / "(총합)시장금리_및_대출금리(24.8~25.10).csv"
+    output_path = base_dir / "(총합)시장금리_및_대출금리(24.8~25.10).csv"
     merged_wide.to_csv(output_path, index=False, encoding="utf-8-sig")
     print(f"\n✓ 통합 파일 생성 완료: {output_path}")
     print(f"  - 포함 항목: 소비자물가, 무담보콜금리, KORIBOR, CD, 기업대출, 전세자금대출, 변동형주택담보대출, 기준금리")
@@ -226,7 +213,7 @@ def load_and_filter_monthly(path: Path) -> pd.DataFrame:
 # -------------------------------
 # 3) 메인 실행 함수
 # -------------------------------
-def run():
+def run(base_dir=DEFAULT_DATA_DIR):
     """
     월세 데이터셋 준비 전체 파이프라인 실행
     외부 모듈에서 호출 가능
@@ -236,7 +223,7 @@ def run():
     print("=" * 60 + "\n")
 
     # Step 1: 금리 데이터 통합 (4개 파일을 하나로 합치기)
-    rate_data = merge_rate_files()
+    rate_data = merge_rate_files(base_dir)
 
     # Step 2: 월세 데이터 합치기
     print("\n" + "=" * 60)
@@ -244,11 +231,11 @@ def run():
     print("=" * 60)
 
     print("- 2024년 월세 데이터 로드 중...")
-    df_2024 = load_and_filter_monthly(BASE_DIR / "서울특별시_전월세가_2024.csv")
+    df_2024 = load_and_filter_monthly(base_dir / "서울특별시_전월세가_2024.csv")
     print(f"  2024년 데이터: {len(df_2024):,}건")
 
     print("- 2025년 월세 데이터 로드 중...")
-    df_2025 = load_and_filter_monthly(BASE_DIR / "서울특별시_전월세가_2025.csv")
+    df_2025 = load_and_filter_monthly(base_dir / "서울특별시_전월세가_2025.csv")
     print(f"  2025년 데이터: {len(df_2025):,}건")
 
     df = pd.concat([df_2024, df_2025], ignore_index=True)
@@ -294,7 +281,7 @@ def run():
     print("모델링 데이터 저장 중...")
     print("=" * 60)
 
-    out = BASE_DIR / "월세_모델링용(24.08~25.10).csv"
+    out = base_dir / "월세_모델링용(24.08~25.10).csv"
     df_model.to_csv(out, index=False, encoding="utf-8-sig")
     print(f"✓ 모델링 데이터 저장 완료: {out}")
     print(f"  - 총 {len(df_model):,}건")
@@ -318,8 +305,8 @@ def run():
     print(f"- Test 기간: 2025-09 ~ 2025-10 ({len(df_test):,}건)")
 
     # 저장
-    out_train = BASE_DIR / "월세_train(24.08~25.08).csv"
-    out_test = BASE_DIR / "월세_test(25.09~25.10).csv"
+    out_train = base_dir / "월세_train(24.08~25.08).csv"
+    out_test = base_dir / "월세_test(25.09~25.10).csv"
 
     df_train.to_csv(out_train, index=False, encoding="utf-8-sig")
     df_test.to_csv(out_test, index=False, encoding="utf-8-sig")
@@ -332,14 +319,14 @@ def run():
     print("전체 작업 완료!")
     print("=" * 60)
     print("\n생성된 파일:")
-    print(f"1. {BASE_DIR / '(총합)시장금리_및_대출금리(24.8~25.10).csv'}")
+    print(f"1. {base_dir / '(총합)시장금리_및_대출금리(24.8~25.10).csv'}")
     print(f"2. {out}")
     print(f"3. {out_train}")
     print(f"4. {out_test}")
     print("\n" + "=" * 60 + "\n")
-    
+
     return {
-        "rate_data_path": BASE_DIR / "(총합)시장금리_및_대출금리(24.8~25.10).csv",
+        "rate_data_path": base_dir / "(총합)시장금리_및_대출금리(24.8~25.10).csv",
         "model_data_path": out,
         "train_path": out_train,
         "test_path": out_test,

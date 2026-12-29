@@ -1,95 +1,42 @@
+# Environment and private files
+.env*
+!.env.example
+.venv/
+*.pem
+
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-build/
-dist/
 *.egg-info/
-.installed.cfg
-*.egg
-*.log
-.coverage
-.pytest_cache/
-.mypy_cache/
-.dmypy.json
-dmypy.json
-
-# Virtual environments
-.env
-.venv
-env/
-venv/
-ENV/
-.env.production
-
-# Django
-db.sqlite3
-db.sqlite3-journal
-local_settings.py
-*/migrations/*.py
-!*/migrations/__init__.py
-
-# Node
-node_modules/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
-dist/
+.ipynb_checkpoints/
 build/
+dist/
 
-# IDEs
+# Next.js
+node_modules/
+.next/
+apps/frontend/out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Local data and generated models
+data/
+apps/reco/artifacts/
+apps/reco/**/*.pkl
+*.pth
+*.joblib
+shap_plots/
+eda_outputs/
+feature_analysis/
+
+# Logs and editor files
+logs/
+*.log
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
-
-# OS
 .DS_Store
 Thumbs.db
-
-# Docker
-*.env.local
-
-# Model artifacts
-apps/reco/artifacts/
-*.pth
-# *.pkl
-*.joblib
-
-# Data
-data/interim/
-data/processed/
-data/embeddings/
-notebooks/.ipynb_checkpoints/
-
-# Logs
-*.log
-logs/
-
-*desktop.ini
-
-# 데이터
-data
-
-# catboost
-catboost_info
-
-# md
-md
-
-.kiro
-
-.hypothesis
-
-
-test_vector_db
-
-shap_plots/
-eda_outputs/
-comprehensive_eda.py
-analyze_feature_rationale_count2.py
-feature_analysis/
+desktop.ini

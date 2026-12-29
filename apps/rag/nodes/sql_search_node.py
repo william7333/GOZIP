@@ -321,14 +321,6 @@ def search(state: RAGState) -> RAGState:
         rows = cur.fetchall()
         
         print(f"[SQL Search] ✅ Query executed, fetched {len(rows)} rows")
-        if len(rows) == 0 and land_nums:
-            print(f"[SQL Search] ⚠️ No rows returned! Testing first ID...")
-            test_cur = conn.cursor()
-            test_cur.execute("SELECT land_num FROM land WHERE land_num = %s", (land_nums[0],))
-            test_result = test_cur.fetchone()
-            print(f"[SQL Search] Test query for '{land_nums[0]}': {test_result}")
-            test_cur.close()
-        
         # dict로 변환하고 가격 조건 필터링 (Python에서 처리)
         filtered_results = []
         filtered_count = 0

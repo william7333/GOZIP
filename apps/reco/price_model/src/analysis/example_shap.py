@@ -1,45 +1,30 @@
 from pathlib import Path
 
-<<<<<<< HEAD:apps/reco/models/price_model/ML/src/example_shap.py
-from .data_loader import DataLoader
-from .preprocessor import PriceDataPreprocessor
-from .trainer import ModelTrainer
-=======
 from loaders.data_loader import DataLoader
 from preprocessing.preprocessor import PriceDataPreprocessor
 from training.trainer import ModelTrainer
->>>>>>> ebd2c7930b7a1f006d5e9868a05e7c6a4588b468:apps/reco/price_model/src/analysis/example_shap.py
 import matplotlib.pyplot as plt
 import matplotlib as mpl
 
 # 1) 폰트 설정
-plt.rcParams["font.family"] = "Malgun Gothic" 
+plt.rcParams["font.family"] = "Malgun Gothic"
 
 # 2) 마이너스(-) 깨짐 방지
 mpl.rcParams["axes.unicode_minus"] = False
 
-# 경로 설정 (analysis 폴더 안에 있으므로 parent가 한 단계 더 필요)
-ML_ROOT = Path(__file__).resolve().parent.parent.parent  # analysis -> src -> price_model
-PLOTS_DIR = ML_ROOT / "shap_plots"
-PLOTS_DIR.mkdir(parents=True, exist_ok=True)
+from loaders.paths import DEFAULT_DATA_DIR, MODEL_OUTPUT_DIR
 
-# 저장된 모델 경로
-MODEL_DIR = ML_ROOT / "model"
-MODEL_PATH = MODEL_DIR / "price_model_lightgbm.pkl"
+PLOTS_DIR = MODEL_OUTPUT_DIR / "shap_plots"
 
 
-def example_shap_analysis():
-    """저장된 모델을 이용해 Test 데이터 기준 SHAP 분석"""
-
-    print("\n" + "=" * 70)
-    print(">> 저장된 모델 기반 SHAP 분석 예시 실행")
-    print("=" * 70)
-
-    # 1. 데이터 로딩
-    print("\n[Step 1] 데이터 로딩")
-    # price_model -> reco -> apps -> SKN18-FINAL-1TEAM (3개 parent)
-    REPO_ROOT = ML_ROOT.parents[2]  # SKN18-FINAL-1TEAM
-    data_dir = REPO_ROOT / "data" / "actual_transaction_price"
+def example_shap_analysis(data_dir=DEFAULT_DATA_DIR, model_path=None):
+    """저장된 모델과 평가 데이터로 SHAP 분석을 실행한다."""
+    if model_path is None:
+        candidates = list(MODEL_OUTPUT_DIR.glob("price_model_*.pkl"))
+        if not candidates:
+            raise FileNotFoundError("먼저 월세 모델을 학습하세요.")
+        model_path = max(candidates, key=lambda p: p.stat().st_mtime)
+    PLOTS_DIR.mkdir(parents=True, exist_ok=True)
     loader = DataLoader(str(data_dir))
     train_df, test_df = loader.load_train_test(
         train_filename="월세_train(24.08~25.08).csv",
@@ -79,7 +64,7 @@ def example_shap_analysis():
     # 6. 저장된 모델 로드
     print("\n[Step 6] 저장된 모델 로드")
     trainer = ModelTrainer()
-    model_bundle = trainer.load_model(str(MODEL_PATH))
+    model_bundle = trainer.load_model(str(model_path))
 
     # trainer에 SHAP용 상태 세팅
     trainer.best_model = model_bundle["model"]
@@ -133,34 +118,34 @@ def example_shap_analysis():
 
     # 10. SHAP 양수/음수 기여도 분석
     print("\n[Step 10] SHAP 양수/음수 기여도 분석")
-    
+
     import numpy as np
     import pandas as pd
-    
+
     # SHAP 값 가져오기
     shap_values = explainer_test.shap_values
     feature_names = trainer.feature_names
-    
+
     # 각 피처별 양수/음수 기여도 계산
     positive_contributions = []
     negative_contributions = []
     net_contributions = []
-    
+
     for i, feature in enumerate(feature_names):
         if len(shap_values.shape) == 3:  # 다중 클래스
             # 모든 클래스의 SHAP 값 평균
             feature_shap = shap_values[:, i, :].mean(axis=1)
         else:
             feature_shap = shap_values[:, i]
-        
+
         pos_contrib = feature_shap[feature_shap > 0].sum()
         neg_contrib = feature_shap[feature_shap < 0].sum()
         net_contrib = feature_shap.sum()
-        
+
         positive_contributions.append(pos_contrib)
         negative_contributions.append(neg_contrib)
         net_contributions.append(net_contrib)
-    
+
     # DataFrame 생성
     contrib_df = pd.DataFrame({
         'Feature': feature_names,
@@ -169,30 +154,30 @@ def example_shap_analysis():
         'Net_Contribution': net_contributions,
         'Abs_Total': [abs(p) + abs(n) for p, n in zip(positive_contributions, negative_contributions)]
     })
-    
+
     # 절대값 기준 정렬
     contrib_df = contrib_df.sort_values('Abs_Total', ascending=False)
-    
+
     print("\n상위 15개 피처의 양수/음수 기여도:")
     print(contrib_df.head(15).to_string(index=False))
-    
+
     # 11. 양수/음수 기여도 시각화
     print("\n[Step 11] 양수/음수 기여도 시각화")
-    
+
     top_features = contrib_df.head(15)
-    
+
     fig, ax = plt.subplots(figsize=(12, 8))
-    
+
     y_pos = np.arange(len(top_features))
-    
+
     # 양수 기여도 (오른쪽)
-    ax.barh(y_pos, top_features['Positive_Contribution'], 
+    ax.barh(y_pos, top_features['Positive_Contribution'],
             color='#2ecc71', alpha=0.7, label='양수 기여도 (+)')
-    
+
     # 음수 기여도 (왼쪽)
-    ax.barh(y_pos, top_features['Negative_Contribution'], 
+    ax.barh(y_pos, top_features['Negative_Contribution'],
             color='#e74c3c', alpha=0.7, label='음수 기여도 (-)')
-    
+
     ax.set_yticks(y_pos)
     ax.set_yticklabels(top_features['Feature'])
     ax.set_xlabel('SHAP 기여도 합계', fontsize=12)
@@ -200,11 +185,11 @@ def example_shap_analysis():
     ax.axvline(x=0, color='black', linestyle='-', linewidth=0.8)
     ax.legend()
     ax.grid(True, alpha=0.3, axis='x')
-    
+
     plt.tight_layout()
     plt.savefig(PLOTS_DIR / "shap_positive_negative_contributions.png", dpi=300, bbox_inches='tight')
     plt.close()
-    
+
     print("✅ 저장: shap_positive_negative_contributions.png")
 
     print("\n" + "=" * 70)
@@ -234,7 +219,7 @@ if __name__ == "__main__":
 
     2. Bar Plot (bar_test.png):
        - Test 기준 피처 중요도 순위 (평균 |SHAP| 기준)
-    
+
     3. Positive/Negative Contributions (shap_positive_negative_contributions.png):
        - 각 피처의 양수(+) 기여도와 음수(-) 기여도를 분리하여 표시
        - 초록색: 예측값을 높이는 방향 (+)

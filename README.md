@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://goziphouse.com/">🌐 웹사이트 바로가기</a>
+  <a href="START.md">로컬 실행 방법</a>
 </p>
 
 <p align="center">
@@ -90,7 +90,6 @@
 - [ML 모델](#ml-모델)
 - [RAG 챗봇](#rag-챗봇)
 - [온도 지표](#온도-지표환경-점수)
-- [배포 아키텍처](#배포-아키텍처)
 - [문서](#문서)
 
 ---
@@ -213,7 +212,7 @@
 - **Styling**: Tailwind CSS
 - **State Management**: React Context API
 - **Map**: Kakao Map API
-- **Authentication**: NextAuth.js (Google OAuth)
+- **Authentication**: NextAuth.js (이메일·비밀번호)
 
 ### Backend
 
@@ -420,12 +419,12 @@ Zscore_조정 = Zscore + 대표자구분_가중치
 
 **최종 성능 지표:**
 
-- Test Accuracy: **73.24%**
+- 평가 정확도: **73.24%**
 - Train Accuracy: 80.43%
 - 과적합 정도: 7.19%
 - CV Mean: 74.76% (±7.60%)
 
-**등급별 성능 (Test 기준):**
+**등급별 성능 (평가 데이터 기준):**
 
 | 등급 | Precision | Recall | F1-Score |
 |:----:|:---------:|:------:|:--------:|
@@ -456,7 +455,7 @@ Zscore_조정 = Zscore + 대표자구분_가중치
 <tr>
 <td width="50%">
 
-#### 모델 비교 (Test F1-Macro)
+#### 모델 비교 (평가 데이터 F1-Macro)
 
 | 모델 | F1-Macro | Accuracy |
 |:----:|:--------:|:--------:|
@@ -527,15 +526,6 @@ flowchart LR
 | **가격 분석** | 지역×용도별 시세 비교 | 저렴/적정/비쌈 |
 | **랭킹 시스템** | 1순위~3순위 매물 추천 | 거리+가격+온도 종합 |
 
-### RAG 챗봇 검증
-
-벤치마크 테스트를 통해 응답 품질 검증:
-
-- 복합 쿼리 성능 (위치 + 가격 + 편의시설)
-- Neo4j 그래프 검색 정확도
-- LLM 응답 생성 품질
-- 검색 결과와 응답 일관성
-
 ---
 
 ## 온도 지표(환경 점수)
@@ -571,60 +561,11 @@ flowchart LR
 
 ---
 
-## 배포 아키텍처
-
-<p align="center">
-  <img src="assets/aws_architecture.png" alt="AWS 아키텍처" width="80%"/>
-</p>
-
----
-
 ## 문서
 
-<details>
-<summary><b>아키텍처 및 설계</b></summary>
+[로컬 시작](START.md)
 
-- [Architecture_Diagrams.md](docs/Architecture_Diagrams.md) - 전체 시스템 아키텍처
-- [erd.md](docs/erd.md) - 데이터베이스 ERD
-- [graph_schema.md](docs/graph_schema.md) - Neo4j 그래프 스키마
-- [폴더구조.md](docs/폴더구조.md) - 프로젝트 폴더 구조
-
-</details>
-
-<details>
-<summary><b>API 및 백엔드</b></summary>
-
-- [api_spec.md](docs/api_spec.md) - API 명세서
-- [API_TEST_RESULTS.md](docs/API_TEST_RESULTS.md) - API 테스트 결과
-- [backend_readme.md](docs/backend_readme.md) - 백엔드 개발 가이드
-
-</details>
-
-<details>
-<summary><b>기능 구현</b></summary>
-
-- [FILTER_FEATURE.md](docs/FILTER_FEATURE.md) - 매물 필터링 기능
-- [MAP_FEATURE.md](docs/MAP_FEATURE.md) - 지도 기능
-- [README_CHATBOT.md](docs/README_CHATBOT.md) - 챗봇 기능 가이드
-
-</details>
-
-<details>
-<summary><b>ML 모델</b></summary>
-
-- [PRICE_ML_MODEL.md](docs/PRICE_ML_MODEL.md) - 가격 적정성 모델
-- [trust_model/README.md](apps/reco/trust_model/README.md) - 중개사 신뢰도 모델
-- [MODEL_APPLICATION_README.md](docs/MODEL_APPLICATION_README.md) - 모델 적용 가이드
-
-</details>
-
-<details>
-<summary><b>개발 환경</b></summary>
-
-- [START.md](START.md) - 빠른 시작 가이드
-- [DOCKER_DEPLOYMENT_GUIDE.md](docs/DOCKER_DEPLOYMENT_GUIDE.md) - Docker 배포 가이드
-
-</details>
+[로컬 실행, 데이터 적재 및 모델 적용 가이드](docs/README.md)
 
 ---
 

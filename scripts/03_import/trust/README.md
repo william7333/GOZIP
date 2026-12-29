@@ -41,7 +41,7 @@ scripts/03_import/trust/
 ### 3️⃣ `predict_trust_scores.py`
 **학습된 ML 모델로 신뢰도 등급 예측 → DB 저장**
 
-| 입력 | `landbroker` 테이블 + `/data/trust_model/final_trust_model.pkl` |
+| 입력 | `landbroker` 테이블 + `scripts/03_import/trust/final_trust_model.pkl` |
 |------|-----------------------------------------------------------------|
 | 출력 | `landbroker.trust_score` (A/B/C) UPDATE |
 
@@ -66,19 +66,19 @@ reimport_brokers → update_broker_stats → predict_trust_scores
 
 ### 전체 실행 (권장)
 ```bash
-docker compose --profile scripts run --rm scripts python 03_import/trust/import_trust_all.py
+docker compose --profile scripts run --rm scripts python scripts/03_import/trust/import_trust_all.py
 ```
 
 ### 개별 실행
 ```bash
 # 중개사 Import만
-docker compose --profile scripts run --rm scripts python 03_import/trust/import_trust_all.py --import-only
+docker compose --profile scripts run --rm scripts python scripts/03_import/trust/import_trust_all.py --import-only
 
 # 통계 업데이트만
-docker compose --profile scripts run --rm scripts python 03_import/trust/import_trust_all.py --stats-only
+docker compose --profile scripts run --rm scripts python scripts/03_import/trust/import_trust_all.py --stats-only
 
 # 등급 예측만
-docker compose --profile scripts run --rm scripts python 03_import/trust/import_trust_all.py --predict-only
+docker compose --profile scripts run --rm scripts python scripts/03_import/trust/import_trust_all.py --predict-only
 ```
 
 ---

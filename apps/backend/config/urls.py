@@ -5,13 +5,11 @@ from django.conf.urls.static import static
 
 urlpatterns = [
     path("admin/", admin.site.urls),
-    path("api/auth/", include("apps.users.urls")), 
     path("api/users/", include("apps.users.urls")),
     path("api/listings/", include("apps.listings.urls")),
-    path("api/recommend/", include("apps.recommend.urls")),
-    path("api/graph/", include("apps.graph.urls")),
     path("api/community/", include("apps.community.urls")),
-    # Health check endpoints for AWS ECS/ALB
+    path("api/search/", include("apps.search.urls")),
+    # Health check endpoints
     path("api/", include("apps.health.urls")),
 ]
 

@@ -253,7 +253,6 @@ class ES817PropertyImporter:
         else:
             local_zigbang = os.path.join(Config.BASE_DIR, "data", "zigbangland")
             if os.path.exists(local_zigbang):
-                # 로컬 환경에서 테스트할 때 필요
                 data_sources.append(local_zigbang)
                 print(f"[ES 8.17] 로컬 환경 감지: {local_zigbang} 추가")
 

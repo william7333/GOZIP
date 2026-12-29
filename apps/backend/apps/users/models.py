@@ -4,7 +4,7 @@ from django.contrib.auth.models import AbstractUser
 
 class User(AbstractUser):
     """
-    구글 소셜 로그인 사용자 모델
+    이메일 로그인 사용자 모델
     - email을 unique identifier로 사용
     - AbstractUser를 확장하여 기본 필드 상속
     """
@@ -14,19 +14,11 @@ class User(AbstractUser):
         help_text="이메일 주소 (로그인 ID)"
     )
 
-    # 구글 로그인 관련 필드
-    google_id = models.CharField(
-        max_length=255,
-        unique=True,
-        null=True,
-        blank=True,
-        help_text="Google OAuth Provider Account ID"
-    )
     profile_image = models.URLField(
         max_length=500,
         null=True,
         blank=True,
-        help_text="Google 프로필 이미지 URL"
+        help_text="프로필 이미지 URL"
     )
     profile_image_file = models.BinaryField(
         null=True,

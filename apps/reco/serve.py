@@ -1,10 +1,4 @@
-"""
-Recommendation Service API Server
-
-파이프라인에서 생성된 추천 결과를 제공하는 서비스
-- 매일 정해진 시간에 모델 파이프라인이 실행되어 CSV 생성
-- 이 서비스는 생성된 결과를 로드하여 제공
-"""
+"""Local recommendation API stub."""
 import os
 import sys
 import logging
@@ -17,7 +11,7 @@ from pythonjsonlogger import jsonlogger
 # JSON Logging Configuration (Requirements 5.2, 5.3)
 # =============================================================================
 def setup_json_logging():
-    """Configure JSON-formatted logging for CloudWatch Logs compatibility."""
+    """Configure JSON-formatted logging."""
     log_format = os.getenv("LOG_FORMAT", "json")
     log_level = os.getenv("LOG_LEVEL", "INFO")
     
@@ -74,7 +68,7 @@ app.add_middleware(
 # =============================================================================
 @app.get("/health")
 async def health():
-    """Health check endpoint for ALB/ECS"""
+    """Health check endpoint"""
     return {"status": "healthy", "service": "reco"}
 
 

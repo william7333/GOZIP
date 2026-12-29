@@ -2,32 +2,21 @@
 월세 가격 분류 모델 학습 메인 스크립트 (저렴/적정/비쌈)
 """
 import argparse
-from pathlib import Path
 
-<<<<<<< HEAD:apps/reco/models/price_model/ML/src/main.py
-from .data_loader import DataLoader
-from .preprocessor import PriceDataPreprocessor
-from .model import get_models
-from .trainer import ModelTrainer
-=======
 from loaders.data_loader import DataLoader
 from preprocessing.preprocessor import PriceDataPreprocessor
 from training.model import get_models
 from training.trainer import ModelTrainer
->>>>>>> ebd2c7930b7a1f006d5e9868a05e7c6a4588b468:apps/reco/price_model/src/main.py
 
-ML_ROOT = Path(__file__).resolve().parent.parent  # src -> price_model
-# price_model -> reco -> apps -> SKN18-FINAL-1TEAM (3개 parent)
-REPO_ROOT = ML_ROOT.parents[2]  # SKN18-FINAL-1TEAM
-DEFAULT_DATA_DIR = REPO_ROOT / "data" / "actual_transaction_price"
+from loaders.paths import DEFAULT_DATA_DIR, MODEL_OUTPUT_DIR
 
 
 def main(
     data_dir: str,
-    output_dir: str = "model",
+    output_dir: str = str(MODEL_OUTPUT_DIR),
     split_date: str = "2025-06",
     run_shap: bool = False,
-    shap_output_dir: str = "./shap_plots"
+    shap_output_dir: str = str(MODEL_OUTPUT_DIR / "shap_plots")
 ):
     """
     전체 파이프라인 실행
@@ -106,15 +95,9 @@ def main(
 
     # 6. 모델 저장
     print(f"\n[Step 6] 모델 저장")
-    ml_root = Path(__file__).resolve().parent.parent
-    if Path(output_dir).is_absolute():
-        resolved_output_dir = output_dir
-    else:
-        resolved_output_dir = str(ml_root / output_dir)
-
     model_path = trainer.save_model(
         preprocessor=preprocessor,
-        output_dir=resolved_output_dir
+        output_dir=output_dir
     )
 
     # 7. SHAP 분석 (옵션)
@@ -155,8 +138,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--output_dir",
         type=str,
-        default="model",
-        help="모델 저장 디렉토리 (ML 폴더 기준 하위 경로 또는 절대 경로)"
+        default=str(MODEL_OUTPUT_DIR),
+        help="모델 저장 디렉토리"
     )
     parser.add_argument(
         "--split_date",
@@ -172,7 +155,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--shap_output_dir",
         type=str,
-        default="./shap_plots",
+        default=str(MODEL_OUTPUT_DIR / "shap_plots"),
         help="SHAP 플롯 저장 디렉토리"
     )
 

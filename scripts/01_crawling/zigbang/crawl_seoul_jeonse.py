@@ -8,7 +8,6 @@
 
 사용법:
     python crawl_seoul_jeonse.py          # 서울 전역
-    python crawl_seoul_jeonse.py --test   # 테스트 (100개만)
 """
 
 import requests
@@ -395,9 +394,8 @@ def crawl_seoul_jeonse(max_items: int = None):
 
 
 if __name__ == "__main__":
-    import sys
-    
-    if len(sys.argv) > 1 and sys.argv[1] == "--test":
-        crawl_seoul_jeonse(max_items=100)
-    else:
-        crawl_seoul_jeonse()
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--max-items", type=int)
+    crawl_seoul_jeonse(max_items=parser.parse_args().max_items)

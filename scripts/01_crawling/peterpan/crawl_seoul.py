@@ -43,7 +43,7 @@ TARGET_ZONES = {
 
     # --- 4그룹: 도심 & 성동광진 ---
     "종로구": {"lat_min": 37.560, "lat_max": 37.630, "lng_min": 126.950, "lng_max": 127.020},
-    "중구":   {"lat_min": 37.540, "lat_max": 37.570, "lng_min": 126.960, "lng_max": 127.020},  # 테스트용
+    "중구":   {"lat_min": 37.540, "lat_max": 37.570, "lng_min": 126.960, "lng_max": 127.020},
     "용산구": {"lat_min": 37.510, "lat_max": 37.555, "lng_min": 126.940, "lng_max": 127.015},
     "성동구": {"lat_min": 37.530, "lat_max": 37.575, "lng_min": 127.010, "lng_max": 127.070},
     "광진구": {"lat_min": 37.525, "lat_max": 37.575, "lng_min": 127.050, "lng_max": 127.120},
@@ -846,9 +846,9 @@ def run_group(group_number: int):
     print(f"========== [그룹 {group_number}] 작업 완료 ==========")
 
 def run_all_sequential():
-    """모든 그룹 순차 실행 (ECS 안정성 최적화)"""
+    """모든 그룹 순차 실행"""
     print("=" * 60)
-    print("🚀 서울 전역 크롤링 시작 (순차 실행 - ECS 안정 모드)")
+    print("🚀 서울 전역 크롤링 시작 (순차 실행)")
     print("=" * 60)
     print()
 
@@ -885,7 +885,7 @@ if __name__ == "__main__":
         else:
             run_group(TERMINAL_NUMBER)
     else:
-        # 🔥 병렬 대신 순차 실행 (ECS 안정성)
+        # 🔥 병렬 대신 순차 실행
         run_all_sequential()
 
     TOTAL_END_TIME = time.time()

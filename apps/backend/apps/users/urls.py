@@ -4,7 +4,7 @@ from . import views
 
 urlpatterns = [
     # 인증 관련
-    path('auth/google/', views.GoogleLoginView.as_view(), name='google-login'),
+    path('auth/register/', views.RegisterView.as_view(), name='register'),
     path('auth/login/', views.EmailPasswordLoginView.as_view(), name='email-login'),
     path('token/refresh/', TokenRefreshView.as_view(), name='token-refresh'),
     path('logout/', views.LogoutView.as_view(), name='logout'),

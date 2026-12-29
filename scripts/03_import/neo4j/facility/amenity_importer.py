@@ -29,6 +29,7 @@ class AmenityImporter:
 
     def _import_hospital(self, file_path):
         with self.driver.session() as session:
+            session.run("CREATE POINT INDEX IF NOT EXISTS FOR (n:GeneralHospital) ON (n.location)")
             existing = self._get_existing_count(session, "Hospital")
             if existing > 0:
                 print(f"  ⏭ Hospitals already exist ({existing}). Skipping import.")
@@ -106,7 +107,7 @@ class AmenityImporter:
                     MATCH (p:Property)
                     WITH p SKIP $offset LIMIT $limit
                     MATCH (h:GeneralHospital)
-                    WHERE point.distance(p.location, h.location) < 1000
+                    WHERE point.distance(h.location, p.location) < 1000
                     MERGE (p)-[r:NEAR_GENERAL_HOSPITAL]->(h)
                     SET r.distance = toInteger(round(point.distance(p.location, h.location))),
                         r.walking_time = toInteger(round((point.distance(p.location, h.location) * 1.3) / 80))
@@ -126,7 +127,7 @@ class AmenityImporter:
                     MATCH (p:Property)
                     WITH p SKIP $offset LIMIT $limit
                     MATCH (h:Hospital)
-                    WHERE h.category <> '종합병원' AND point.distance(p.location, h.location) < 300
+                    WHERE h.category <> '종합병원' AND point.distance(h.location, p.location) < 300
                     MERGE (p)-[r:NEAR_HOSPITAL]->(h)
                     SET r.distance = toInteger(round(point.distance(p.location, h.location))),
                         r.walking_time = toInteger(round((point.distance(p.location, h.location) * 1.3) / 80))
@@ -206,7 +207,7 @@ class AmenityImporter:
                     MATCH (p:Property)
                     WITH p SKIP $offset LIMIT $limit
                     MATCH (ph:Pharmacy)
-                    WHERE point.distance(p.location, ph.location) < 200
+                    WHERE point.distance(ph.location, p.location) < 200
                     MERGE (p)-[r:NEAR_PHARMACY]->(ph)
                     SET r.distance = toInteger(round(point.distance(p.location, ph.location))),
                         r.walking_time = toInteger(round((point.distance(p.location, ph.location) * 1.3) / 80))
@@ -293,7 +294,7 @@ class AmenityImporter:
                     MATCH (p:Property)
                     WITH p SKIP $offset LIMIT $limit
                     MATCH (c:College)
-                    WHERE point.distance(p.location, c.location) < 2000
+                    WHERE point.distance(c.location, p.location) < 2000
                     MERGE (p)-[r:NEAR_COLLEGE]->(c)
                     SET r.distance = toInteger(round(point.distance(p.location, c.location))),
                         r.walking_time = toInteger(round((point.distance(p.location, c.location) * 1.3) / 80))
@@ -358,7 +359,6 @@ class AmenityImporter:
                 session.run(query, batch=batch)
                 
         print("Finished importing Large Stores.")
-        self.link_large_mart()
 
     def link_large_mart(self):
         print("Linking Large Marts (500m)...")
@@ -378,7 +378,7 @@ class AmenityImporter:
                     MATCH (p:Property)
                     WITH p SKIP $offset LIMIT $limit
                     MATCH (m:Mart)
-                    WHERE point.distance(p.location, m.location) < 500
+                    WHERE point.distance(m.location, p.location) < 500
                     MERGE (p)-[r:NEAR_LARGEMART]->(m)
                     SET r.distance = toInteger(round(point.distance(p.location, m.location))),
                         r.walking_time = toInteger(round((point.distance(p.location, m.location) * 1.3) / 80))
@@ -391,6 +391,8 @@ class AmenityImporter:
 
     def import_store(self):
         with self.driver.session() as session:
+            session.run("CREATE POINT INDEX IF NOT EXISTS FOR (n:Convenience) ON (n.location)")
+            session.run("CREATE POINT INDEX IF NOT EXISTS FOR (n:Laundry) ON (n.location)")
             existing = self._get_existing_count(session, "Store")
             if existing > 0:
                 print(f"  ⏭ Stores already exist ({existing}). Skipping import.")
@@ -489,7 +491,7 @@ class AmenityImporter:
                     MATCH (p:Property)
                     WITH p SKIP $offset LIMIT $limit
                     MATCH (c:Convenience)
-                    WHERE point.distance(p.location, c.location) < 200
+                    WHERE point.distance(c.location, p.location) < 200
                     MERGE (p)-[r:NEAR_CONVENIENCE]->(c)
                     SET r.distance = toInteger(round(point.distance(p.location, c.location))),
                         r.walking_time = toInteger(round((point.distance(p.location, c.location) * 1.3) / 80))
@@ -518,7 +520,7 @@ class AmenityImporter:
                     MATCH (p:Property)
                     WITH p SKIP $offset LIMIT $limit
                     MATCH (l:Laundry)
-                    WHERE point.distance(p.location, l.location) < 200
+                    WHERE point.distance(l.location, p.location) < 200
                     MERGE (p)-[r:NEAR_LAUNDRY]->(l)
                     SET r.distance = toInteger(round(point.distance(p.location, l.location))),
                         r.walking_time = toInteger(round((point.distance(p.location, l.location) * 1.3) / 80))
@@ -534,6 +536,7 @@ if __name__ == "__main__":
     importer.import_medical()
     importer.import_college()
     importer.import_large_store()
+    importer.link_large_mart()
     importer.import_store()
     Database.close()
 

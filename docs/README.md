@@ -1,6 +1,6 @@
 # GOZIP 로컬 실행과 데이터 적재
 
-저장소 루트에서 Docker Compose로 실행한다. 아래 순서는 **새 개발 DB 기준**이다. 기존 DB를 다시 적재하면 일부 매물과 검색 문서가 삭제되거나 가격 분류 결과가 초기화될 수 있다.
+저장소 루트에서 Docker Compose로 실행한다. 아래 순서는 **새 개발 DB 기준**이다. 기존 DB를 다시 적재하면 일부 매물과 검색 문서가 삭제될 수 있다.
 
 ## 1. 환경 설정
 
@@ -48,7 +48,7 @@ docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -
 docker compose --profile scripts run --rm scripts python scripts/03_import/import_all.py --only neo4j
 docker compose --profile scripts run --rm scripts python scripts/03_import/import_all.py --only es
 curl -s http://localhost:9200/realestate_listings/_count
-docker compose up -d frontend rag
+docker compose up -d frontend
 docker compose ps
 ```
 
@@ -71,7 +71,7 @@ docker compose --profile scripts run --rm scripts python scripts/03_import/elast
 # 중개사 신뢰도 계산 후 landbroker 갱신
 docker compose --profile scripts run --rm scripts python scripts/03_import/import_all.py --only trust
 
-# 월세 가격 분류. price_classification_results 테이블을 다시 만든다.
+# 월세 가격 분류. 매물번호별로 price_classification_results를 갱신한다.
 docker compose --profile scripts run --rm scripts python scripts/03_import/import_all.py --only price
 ```
 
@@ -91,8 +91,7 @@ docker compose --profile reco run --rm reco python price_model/src/run_pipeline.
 
 ## 로컬 실행 범위
 
-기본 서비스는 프론트엔드, Django, RAG, PostgreSQL, Neo4j, Redis, Elasticsearch다. 호스트에 공개하는 포트는 모두 127.0.0.1에 바인딩한다.
+기본 서비스는 프론트엔드, Django(챗봇 포함), PostgreSQL, Neo4j, Redis, Elasticsearch다. 호스트에 공개하는 포트는 모두 127.0.0.1에 바인딩한다.
 
 - `docker compose --profile scripts run --rm scripts python scripts/03_import/import_all.py`는 PostgreSQL, Neo4j, Elasticsearch 순으로 적재한다.
 - `docker compose --profile scripts run --rm scripts`는 기본 적재 후 신뢰도와 가격 분류까지 실행한다. 새 수집과 전처리는 기본적으로 꺼져 있다.
-- `docker compose --profile reco up -d reco`로 추천 API를 따로 실행할 수 있다. 현재 `/recommend`는 빈 목록을 반환하며 위 모델 적용에는 이 서버가 필요 없다.

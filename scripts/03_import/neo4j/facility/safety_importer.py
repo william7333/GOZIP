@@ -81,7 +81,6 @@ class SafetyImporter:
                 print(f"  CCTV progress: {processed}/{total_rows} (100%)")
                 
         print("Finished importing CCTV.")
-        self.link_cctv()
 
     def link_cctv(self):
         print("Linking CCTV (200m)...")
@@ -101,7 +100,7 @@ class SafetyImporter:
                     MATCH (p:Property)
                     WITH p SKIP $offset LIMIT $limit
                     MATCH (c:CCTV)
-                    WHERE point.distance(p.location, c.location) < 200
+                    WHERE point.distance(c.location, p.location) < 200
                     MERGE (p)-[r:NEAR_CCTV]->(c)
                     SET r.distance = toInteger(round(point.distance(p.location, c.location))),
                         r.walking_time = toInteger(round((point.distance(p.location, c.location) * 1.3) / 80))
@@ -174,7 +173,6 @@ class SafetyImporter:
                 print(f"  Bell progress: {processed}/{total_rows} (100%)")
                 
         print("Finished importing Emergency Bells.")
-        self.link_bell()
 
     def link_bell(self):
         print("Linking Emergency Bells (200m)...")
@@ -194,7 +192,7 @@ class SafetyImporter:
                     MATCH (p:Property)
                     WITH p SKIP $offset LIMIT $limit
                     MATCH (b:EmergencyBell)
-                    WHERE point.distance(p.location, b.location) < 200
+                    WHERE point.distance(b.location, p.location) < 200
                     MERGE (p)-[r:NEAR_BELL]->(b)
                     SET r.distance = toInteger(round(point.distance(p.location, b.location))),
                         r.walking_time = toInteger(round((point.distance(p.location, b.location) * 1.3) / 80))
@@ -273,7 +271,6 @@ class SafetyImporter:
                 print(f"  Police progress: {processed}/{total_rows} (100%)")
                 
         print("Finished importing Police Stations.")
-        self.link_police()
 
     def link_police(self):
         print("Linking Police Stations (1km)...")
@@ -293,7 +290,7 @@ class SafetyImporter:
                     MATCH (p:Property)
                     WITH p SKIP $offset LIMIT $limit
                     MATCH (pol:PoliceStation)
-                    WHERE point.distance(p.location, pol.location) < 1000
+                    WHERE point.distance(pol.location, p.location) < 1000
                     MERGE (p)-[r:NEAR_POLICE]->(pol)
                     SET r.distance = toInteger(round(point.distance(p.location, pol.location))),
                         r.walking_time = toInteger(round((point.distance(p.location, pol.location) * 1.3) / 80))
@@ -372,7 +369,6 @@ class SafetyImporter:
                 print(f"  Fire progress: {processed}/{total_rows} (100%)")
                 
         print("Finished importing Fire Stations.")
-        self.link_fire()
 
     def link_fire(self):
         print("Linking Fire Stations (2.5km)...")
@@ -392,7 +388,7 @@ class SafetyImporter:
                     MATCH (p:Property)
                     WITH p SKIP $offset LIMIT $limit
                     MATCH (f:FireStation)
-                    WHERE point.distance(p.location, f.location) < 2500
+                    WHERE point.distance(f.location, p.location) < 2500
                     MERGE (p)-[r:NEAR_FIRE]->(f)
                     SET r.distance = toInteger(round(point.distance(p.location, f.location))),
                         r.walking_time = toInteger(round((point.distance(p.location, f.location) * 1.3) / 80))
@@ -406,7 +402,11 @@ class SafetyImporter:
 if __name__ == "__main__":
     importer = SafetyImporter()
     importer.import_cctv()
+    importer.link_cctv()
     importer.import_bell()
+    importer.link_bell()
     importer.import_police()
+    importer.link_police()
     importer.import_fire()
+    importer.link_fire()
     Database.close()

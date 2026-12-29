@@ -1,10 +1,7 @@
-import os
 import re
 import json
-import psycopg2
-from psycopg2.extras import RealDictCursor
-from common.state import RAGState
-from common.db_pool import PostgresPool
+from django.db import connection, close_old_connections
+from apps.chatbot.state import RAGState
 
 
 def extract_price_conditions(question: str) -> dict:
@@ -270,12 +267,7 @@ def search(state: RAGState) -> RAGState:
         state["sql_results"] = []
         return state
     
-    conn = None
     try:
-        print(f"[SQL Search] Connecting to PostgreSQL via connection pool...")
-        conn = PostgresPool.get_connection()
-        cur = conn.cursor(cursor_factory=RealDictCursor)
-        
         # 가격 조건 추출 (사용자 질문에서 직접)
         question = state.get("question", "")
         price_conditions = extract_price_conditions(question)
@@ -317,8 +309,11 @@ def search(state: RAGState) -> RAGState:
         print(f"[SQL Search] 🔍 Executing PostgreSQL query with {len(land_nums)} IDs")
         print(f"[SQL Search] 📋 Sample IDs: {land_nums[:3]}")
         
-        cur.execute(query, (land_nums,))
-        rows = cur.fetchall()
+        # LangGraph runs this node in a worker outside Django's request thread.
+        with connection.cursor() as cur:
+            cur.execute(query, (land_nums,))
+            columns = [column[0] for column in cur.description]
+            rows = [dict(zip(columns, row)) for row in cur.fetchall()]
         
         print(f"[SQL Search] ✅ Query executed, fetched {len(rows)} rows")
         # dict로 변환하고 가격 조건 필터링 (Python에서 처리)
@@ -328,8 +323,10 @@ def search(state: RAGState) -> RAGState:
         # 단기임대 제외 여부 확인 (사용자가 명시적으로 언급하지 않은 경우)
         include_short_term = price_conditions.get('include_short_term', True) if price_conditions else True
         
-        for row in rows:
-            row_dict = dict(row)
+        for row_dict in rows:
+            for field in ("trade_info", "listing_info"):
+                if isinstance(row_dict[field], str):
+                    row_dict[field] = json.loads(row_dict[field])
             
             # trade_info JSON에서 가격 추출
             trade_info = row_dict.get('trade_info', {})
@@ -451,7 +448,6 @@ def search(state: RAGState) -> RAGState:
             land_nums_order = {str(num): i for i, num in enumerate(land_nums)}
             filtered_results.sort(key=lambda x: land_nums_order.get(str(x.get('land_num')), 999))
         
-        cur.close()
         
         state["sql_results"] = filtered_results
         elapsed = int((time.time() - start_time) * 1000)
@@ -466,10 +462,6 @@ def search(state: RAGState) -> RAGState:
         traceback.print_exc()
         state["sql_results"] = []
     finally:
-        # 연결을 풀에 반환
-        if conn is not None:
-            PostgresPool.return_connection(conn)
-            print(f"[SQL Search] Connection returned to pool")
-    
-    return state
+        close_old_connections()
 
+    return state

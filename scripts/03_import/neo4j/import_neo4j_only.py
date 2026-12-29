@@ -37,7 +37,6 @@ def main():
         # 1. 환경 변수 검증
         print("[1/2] 환경 변수 검증 중...")
         Config.validate_env_vars()
-        Config.validate_kakao_api_key()
         print("✓ 환경 변수 검증 완료\n")
         
         # 2. Neo4j 연결 검증
@@ -174,7 +173,6 @@ def main():
 
         print("\n[6-5] 반려동물 온도 계산 및 Import 중...")
         pet_score = PetScoreImporter()
-        pet_score.import_nodes()
         pet_score.calculate_scores()
         print("✓ 반려동물 온도 계산 완료\n")
         

@@ -1,6 +1,3 @@
--- Enable pgvector extension
-CREATE EXTENSION IF NOT EXISTS vector;
-
 -- Enable pg_trgm extension for text search optimization
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
@@ -69,20 +66,6 @@ CREATE TABLE IF NOT EXISTS land_image (
 CREATE INDEX IF NOT EXISTS idx_land_image_land_id ON land_image(land_id);
 
 -- ============================================================
--- Land Embeddings 테이블 (벡터 검색용)
--- ============================================================
-CREATE TABLE IF NOT EXISTS land_embeddings (
-    id SERIAL PRIMARY KEY,
-    land_id INT REFERENCES land(land_id) ON DELETE CASCADE,
-    chunk_text TEXT,
-    embedding vector(1536),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX ON land_embeddings USING ivfflat (embedding vector_cosine_ops);
-
-
--- ============================================================
 -- LandBroker 테이블 (ERD 기반 - 중개사 정보)
 -- ============================================================
 CREATE TABLE IF NOT EXISTS landbroker (
@@ -111,3 +94,29 @@ CREATE INDEX IF NOT EXISTS idx_landbroker_registration_number ON landbroker(regi
 ALTER TABLE land DROP CONSTRAINT IF EXISTS fk_land_landbroker;
 ALTER TABLE land ADD CONSTRAINT fk_land_landbroker FOREIGN KEY (landbroker_id) REFERENCES landbroker(landbroker_id) ON DELETE SET NULL;
 
+-- Populated by the optional rent classifier.
+CREATE TABLE IF NOT EXISTS price_classification_results (
+    id SERIAL PRIMARY KEY,
+    land_num VARCHAR(50) NOT NULL,
+    predicted_class INTEGER NOT NULL,
+    predicted_label VARCHAR(20) NOT NULL,
+    predicted_label_kr VARCHAR(20) NOT NULL,
+    underpriced_prob DECIMAL(5, 4) NOT NULL,
+    fair_prob DECIMAL(5, 4) NOT NULL,
+    overpriced_prob DECIMAL(5, 4) NOT NULL,
+    predicted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    -- 외래키 제약조건: land 테이블과 연결
+    CONSTRAINT fk_price_class_land
+        FOREIGN KEY (land_num)
+        REFERENCES land(land_num)
+        ON DELETE CASCADE,
+
+    -- 유니크 제약조건
+    UNIQUE(land_num)
+);
+
+-- 인덱스 생성
+CREATE INDEX IF NOT EXISTS idx_price_class_land_num ON price_classification_results(land_num);
+CREATE INDEX IF NOT EXISTS idx_price_class_label_kr ON price_classification_results(predicted_label_kr);
+CREATE INDEX IF NOT EXISTS idx_price_class_predicted_at ON price_classification_results(predicted_at);

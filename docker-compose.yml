@@ -15,21 +15,9 @@ x-ready: &ready
   neo4j: {condition: service_healthy}
   elasticsearch: {condition: service_healthy}
 
-x-api: &api
-  env_file: [.env]
-  environment:
-    <<: *database
-    SERVER_API_URL: http://backend:8000
-    REDIS_URL: redis://redis:6379/0
-    REDIS_HOST: redis
-    REDIS_PORT: "6379"
-  depends_on:
-    <<: *ready
-    redis: {condition: service_healthy}
-
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: postgres:16
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-realestate}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -70,7 +58,9 @@ services:
       retries: 10
 
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.0
+    build:
+      context: .
+      target: elasticsearch
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
@@ -85,27 +75,20 @@ services:
       retries: 10
 
   backend:
-    <<: *api
+    env_file: [.env]
+    environment:
+      <<: *database
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      <<: *ready
+      redis: {condition: service_healthy}
     build:
       context: .
       target: backend
-    command: python manage.py runserver 0.0.0.0:8000
+    command: uvicorn config.asgi:application --host 0.0.0.0 --port 8000 --reload --lifespan off
     ports: ["127.0.0.1:8000:8000"]
     volumes:
       - ./apps/backend:/app
-      - ./libs:/libs:ro
-
-  rag:
-    <<: *api
-    build:
-      context: .
-      target: rag
-    working_dir: /apps/rag
-    command: uvicorn main:app --host 0.0.0.0 --port 8001 --reload
-    ports: ["127.0.0.1:8001:8001"]
-    volumes:
-      - ./apps/rag:/apps/rag
-      - ./libs:/libs:ro
 
   frontend:
     build:
@@ -118,9 +101,7 @@ services:
       - /app/.next
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:8000
-      NEXT_PUBLIC_RAG_URL: http://localhost:8001
       SERVER_API_URL: http://backend:8000
-      SERVER_RAG_URL: http://rag:8001
       NEXT_PUBLIC_KAKAO_MAP_KEY: ${NEXT_PUBLIC_KAKAO_MAP_KEY:-}
       NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-}
@@ -139,20 +120,17 @@ services:
       - ./scripts:/app/scripts:ro
       - ./data:/app/data
       - ./apps/reco:/app/apps/reco:ro
-      - ./libs:/libs:ro
 
   reco:
     profiles: [reco]
     build:
       context: .
       target: reco
-    command: python serve.py
-    ports: ["127.0.0.1:8002:8002"]
-    env_file: [.env]
-    environment: *database
+    environment:
+      - VWORLD_API_KEY
+      - VWORLD_DOMAIN
     volumes:
       - ./apps/reco:/app
-      - ./libs:/libs:ro
       - ./data:/data
 
 volumes:

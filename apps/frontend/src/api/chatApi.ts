@@ -1,4 +1,4 @@
-// RAG 서비스 응답 인터페이스
+// 챗봇 응답 인터페이스
 export interface ChatResponse {
   answer: string;
   filter_info?: {
@@ -18,11 +18,11 @@ export interface ChatResponse {
   session_id: string;
 }
 
-const RAG_BASE_URL = process.env.NEXT_PUBLIC_RAG_URL || 'http://localhost:8001';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 export const sendChatQuestion = async (question: string, sessionId?: string): Promise<ChatResponse> => {
   try {
-    const response = await fetch(`${RAG_BASE_URL}/query`, {
+    const response = await fetch(`${API_BASE_URL}/api/chatbot/query/`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

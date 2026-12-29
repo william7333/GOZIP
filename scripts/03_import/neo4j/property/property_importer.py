@@ -1,3 +1,4 @@
+from contextlib import closing
 import os
 import json
 import psycopg2
@@ -18,46 +19,22 @@ class PropertyImporter:
     
     def __init__(self):
         self.driver = Database.get_driver()
-        self.pg_conn = None
-
-    def _get_postgres_connection(self):
-        """PostgreSQL 연결 생성"""
-        if self.pg_conn is None or self.pg_conn.closed:
-            self.pg_conn = psycopg2.connect(
-                host=Config.POSTGRES_HOST,
-                port=Config.POSTGRES_PORT,
-                database=Config.POSTGRES_DB,
-                user=Config.POSTGRES_USER,
-                password=Config.POSTGRES_PASSWORD
-            )
-        return self.pg_conn
 
     def import_properties(self):
-        """매물 데이터를 PostgreSQL에서 읽어 Neo4j에 import"""
-        print("Reading property data from PostgreSQL...")
-        
-        try:
-            # PostgreSQL에서 매물 데이터 읽기
-            pg_conn = self._get_postgres_connection()
-            cursor = pg_conn.cursor()
-            
-            # land 테이블에서 매물번호만 조회
-            print("Executing query: SELECT land_num FROM land...")
-            cursor.execute("SELECT land_num FROM land ORDER BY land_num")
-            postgres_land_nums = {row[0] for row in cursor.fetchall()}
-            print(f"✓ Found {len(postgres_land_nums)} properties in PostgreSQL")
-            
-            if len(postgres_land_nums) == 0:
-                print("⚠ No properties found. Skipping.")
-                cursor.close()
-                return
-                
-        except Exception as e:
-            print(f"❌ Error connecting to PostgreSQL or querying data: {e}")
-            import traceback
-            traceback.print_exc()
-            return
-        
+        """Read listing IDs and release PostgreSQL before loading the graph."""
+        with closing(psycopg2.connect(
+            host=Config.POSTGRES_HOST,
+            port=Config.POSTGRES_PORT,
+            database=Config.POSTGRES_DB,
+            user=Config.POSTGRES_USER,
+            password=Config.POSTGRES_PASSWORD
+        )) as conn, conn.cursor() as cursor:
+            cursor.execute("SELECT land_num FROM land")
+            postgres_land_nums = {row[0] for row in cursor}
+        print(f"Found {len(postgres_land_nums)} properties in PostgreSQL")
+        if not postgres_land_nums:
+            raise RuntimeError("PostgreSQL에 매물을 먼저 적재하세요.")
+
         # RDB/land/*.json에서 좌표 정보 읽기
         land_dir = Path(Config.DATA_DIR).parent / "RDB" / "land"
         
@@ -201,7 +178,6 @@ class PropertyImporter:
             print(f"Total skipped (no coords): {total_skipped}")
             print(f"Total deleted: {len(sold_ids)}")
         
-        cursor.close()
 
     def _insert_batch(self, session, batch):
         """

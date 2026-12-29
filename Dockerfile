@@ -1,3 +1,6 @@
+FROM docker.elastic.co/elasticsearch/elasticsearch:8.17.0 AS elasticsearch
+RUN bin/elasticsearch-plugin install --batch analysis-nori
+
 FROM node:20-alpine AS frontend
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -6,17 +9,11 @@ CMD ["sh", "-ec", "if ! sha256sum -c node_modules/.inputs >/dev/null 2>&1; then 
 
 FROM python:3.11-slim-bookworm AS python-base
 WORKDIR /app
-ENV PYTHONPATH=/app:/libs:/ PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN useradd --create-home --uid 1000 appuser
 
 FROM python-base AS backend
 COPY apps/backend/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt
-USER appuser
-
-FROM python-base AS rag
-ENV PYTHONPATH=/app:/apps/rag:/libs:/
-COPY apps/rag/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 USER appuser
 
@@ -32,4 +29,6 @@ USER appuser
 FROM ml-base AS scripts
 COPY scripts/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
-RUN playwright install --with-deps chromium
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*

@@ -155,7 +155,6 @@ class ES817PropertyImporter:
         # 매핑 설정 (Nori 분석기 및 KNN 벡터 적용)
         mapping = {
             "settings": {
-                "index.knn": True,  # KNN 기능 활성화
                 "number_of_shards": 1,
                 "number_of_replicas": 0,
                 "analysis": {
@@ -182,19 +181,14 @@ class ES817PropertyImporter:
                     
                     # 임베딩 벡터 (3072차원)
                     "embedding": {
-                        "type": "knn_vector",
-                        "dimension": 3072,
-                        "method": {
-                            "name": "hnsw",
-                            "engine": "nmslib",
-                            "space_type": "cosinesimil",
-                            "parameters": {
-                                "ef_construction": 128,
-                                "m": 16
-                            }
-                        }
+                        "type": "dense_vector",
+                        "dims": 3072,
+                        "index": True,
+                        "similarity": "cosine",
+                        "index_options": {"type": "int8_hnsw", "m": 16, "ef_construction": 128}
                     },
-                    
+                    "params": {"type": "object", "enabled": False},
+
                     # 가격 (Range Query용)
                     "deposit": {"type": "integer"},
                     "monthly_rent": {"type": "integer"},
@@ -224,11 +218,8 @@ class ES817PropertyImporter:
             }
         }
         
-        try:
-            self.es.indices.create(index=self.INDEX_NAME, body=mapping)
-            print(f"[ES 8.17] Created index '{self.INDEX_NAME}' with mappings.")
-        except Exception as e:
-            print(f"[ES 8.17] ❌ Failed to create index: {e}")
+        self.es.indices.create(index=self.INDEX_NAME, body=mapping)
+        print(f"[ES 8.17] Created index '{self.INDEX_NAME}' with mappings.")
 
     def import_properties(self):
         """매물 데이터 적재 실행"""
@@ -332,7 +323,10 @@ class ES817PropertyImporter:
                     print("  ⚠️ No valid documents found in file.")
                     
             except Exception as e:
-                print(f"  ❌ Error processing file: {e}")
+                raise RuntimeError(f"Error processing {json_file}") from e
+
+        if not active_ids or total_failed:
+            raise RuntimeError(f"Import incomplete: {len(active_ids)} IDs, {total_failed} failures")
 
         # 판매 완료된 매물 삭제
         sold_ids = existing_ids - active_ids

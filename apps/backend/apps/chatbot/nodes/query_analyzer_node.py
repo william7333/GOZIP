@@ -12,10 +12,10 @@ Query Analyzer Node - OpenAI 기반 하드/소프트 필터 분석 + 세션 위�
 import os
 import json
 import time
-from typing import Dict, List, Any, Optional
-from common.state import RAGState
-from common.redis_cache import get_conversation_history, get_redis_client, clear_collected_conditions
-from nodes.style_mapping import map_style_keywords
+from typing import Dict, List, Any
+from apps.chatbot.state import RAGState
+from apps.chatbot.redis_cache import get_conversation_history, get_redis_client, clear_collected_conditions
+from apps.chatbot.nodes.style_mapping import map_style_keywords
 
 
 def analyze_query(state: RAGState) -> RAGState:

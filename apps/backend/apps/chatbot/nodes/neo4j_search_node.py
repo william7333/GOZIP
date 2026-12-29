@@ -1,23 +1,12 @@
-import os
 import re
 from typing import List, Dict
-from langchain_community.graphs import Neo4jGraph
-from common.state import RAGState
+from apps.listings.neo4j_client import Neo4jClient
+from apps.chatbot.state import RAGState
 
-# =============================================================================
-# Neo4j 연결 (Lazy Loading)
-# =============================================================================
-_graph = None
 
-def get_graph():
-    global _graph
-    if _graph is None:
-        _graph = Neo4jGraph(
-            url=os.getenv("NEO4J_URI", "bolt://neo4j:7687"),
-            username=os.getenv("NEO4J_USER", "neo4j"),
-            password=os.getenv("NEO4J_PASSWORD", "password")
-        )
-    return _graph
+def _query(query, params):
+    with Neo4jClient.get_driver().session() as session:
+        return session.run(query, params).data()
 
 
 # =============================================================================
@@ -715,7 +704,7 @@ def enrich_properties_with_stations(property_ids: List[str]) -> List[Dict]:
     """
     
     try:
-        results = get_graph().query(query, params={"ids": property_ids})
+        results = _query(query, params={"ids": property_ids})
         print(f"[Neo4j Enrichment] ✅ Enriched {len(results)} properties with station info")
         return results
     except Exception as e:
@@ -752,37 +741,6 @@ def _clean_location_keyword(location: str) -> str:
         
     cleaned = re.sub(r'(?:[동구시])$', '', location)
     return cleaned if len(cleaned) >= 2 else location
-
-
-# -----------------------------------------------------------------------------
-# 5. 메인 검색 함수 (Main Search Function)
-# -----------------------------------------------------------------------------
-
-def generate_search_steps(location: str, facilities: List[str]) -> List[str]:
-    """검색 의도에 따른 사용자 친화적 진행 메시지 생성"""
-    steps = []
-    
-    # 1. 위치 검색 메시지
-    if location:
-        steps.append(f"{location} 근처 매물 찾는 중...")
-    
-    # 2. 시설별 검색 메시지
-    facility_msg_map = {
-        "safety": "안전한 방(CCTV/치안) 찾는 중...",
-        "convenience": "가까운 편의점 찾는 중...",
-        "hospital": "가까운 병원 확인하는 중...",
-        "general_hospital": "종합병원 접근성 확인 중...",
-        "pharmacy": "근처 약국 찾는 중...",
-        "park": "산책하기 좋은 공원 찾는 중...",
-        "university": "대학교 통학 거리 계산 중...",
-        "subway": "역세권 매물 스캔 중..."
-    }
-    
-    for fac in facilities:
-        if fac in facility_msg_map:
-            steps.append(facility_msg_map[fac])
-            
-    return steps
 
 
 def execute_query(location: str, analysis: Dict) -> List[Dict]:
@@ -833,7 +791,7 @@ def execute_query(location: str, analysis: Dict) -> List[Dict]:
                     "need_safety": facilities_dict.get("safety", False),
                     "need_park": facilities_dict.get("park", False)
                 }
-            return get_graph().query(query, params=params)
+            return _query(query, params=params)
         
         # 단일 시설 검색
         elif search_type == "single":
@@ -843,7 +801,7 @@ def execute_query(location: str, analysis: Dict) -> List[Dict]:
             if location_type == "university":
                 print(f"[QueryBuilder] 🎓 University location detected - using university query")
                 query = build_university_query()
-                return get_graph().query(query, params={"keyword": clean_location})
+                return _query(query, params={"keyword": clean_location})
             
             # 시설 타입별 우선순위 조정
             if facilities_dict.get("general_hospital"):
@@ -851,7 +809,7 @@ def execute_query(location: str, analysis: Dict) -> List[Dict]:
             
             print(f"[QueryBuilder] 🔍 Single facility search: {facility_type}")
             query = build_single_facility_query(facility_type)
-            return get_graph().query(query, params={"keyword": clean_location})
+            return _query(query, params={"keyword": clean_location})
         
         # 기본 검색 - location_type에 따라 분기
         else:
@@ -861,7 +819,7 @@ def execute_query(location: str, analysis: Dict) -> List[Dict]:
             else:
                 print(f"[QueryBuilder] 🚇 Default subway search")
                 query = build_subway_query()
-            return get_graph().query(query, params={"keyword": clean_location})
+            return _query(query, params={"keyword": clean_location})
     
     except Exception as e:
         print(f"[QueryBuilder] ❌ Query execution error: {e}")
@@ -915,7 +873,7 @@ def rule_based_search(state: RAGState) -> Dict:
     start_time = time.time()
     
     # 위치 캐싱 import
-    from common.redis_cache import get_location_cache, save_location_cache
+    from apps.chatbot.redis_cache import get_location_cache, save_location_cache
     
     question = state["question"]
     hard_filters = state.get("hard_filters", {})

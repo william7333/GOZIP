@@ -21,13 +21,8 @@ next-env.d.ts
 
 # Local data and generated models
 data/
-apps/reco/artifacts/
 apps/reco/**/*.pkl
-*.pth
-*.joblib
 shap_plots/
-eda_outputs/
-feature_analysis/
 
 # Logs and editor files
 logs/

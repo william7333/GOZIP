@@ -19,5 +19,4 @@ docker compose ps
 | 작업 | 명령 |
 |---|---|
 | 로그 보기 | `docker compose logs -f` |
-| 추천 개발 서버 별도 실행 | `docker compose --profile reco up -d reco` |
 | 모든 서비스 종료 및 데이터 유지 | `docker compose --profile '*' down` |

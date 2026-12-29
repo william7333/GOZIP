@@ -1,9 +1,4 @@
-#!/usr/bin/env python
-"""
-ES 임베딩 생성 스크립트 (ES 8.17 + 병렬 처리)
-
-ES 인덱스의 문서에 벡터 임베딩을 생성하여 추가합니다.
-asyncio를 사용하여 병렬로 임베딩을 생성합니다.
+"""Generate missing Elasticsearch embeddings in batches.
 
 Usage:
     docker compose --profile scripts run --rm scripts python scripts/03_import/elasticsearch/import_es_embeddings.py
@@ -11,10 +6,8 @@ Usage:
 import os
 import sys
 import time
-import asyncio
 from pathlib import Path
 from typing import List, Dict, Generator
-from concurrent.futures import ThreadPoolExecutor
 
 # 프로젝트 루트 경로 추가 (scripts/03_import/elasticsearch -> project root)
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
@@ -32,7 +25,6 @@ from openai import OpenAI
 
 # 설정
 BATCH_SIZE = 100  # ES 업데이트 배치 크기
-CONCURRENT_EMBEDDINGS = 5  # 동시 임베딩 요청 수
 INDEX_NAME = os.getenv("ES_INDEX_NAME", "realestate_listings")
 EMBEDDING_MODEL = "text-embedding-3-large"
 EMBEDDING_DIM = 3072
@@ -107,17 +99,13 @@ def create_embedding_text(doc: Dict) -> str:
 
 def embed_batch_sync(texts: List[str]) -> List[List[float]]:
     """동기 배치 임베딩 생성 (OpenAI API 네이티브 배치 지원)"""
-    try:
-        response = openai_client.embeddings.create(
-            model=EMBEDDING_MODEL,
-            input=texts,
-            dimensions=EMBEDDING_DIM
-        )
-        return [item.embedding for item in response.data]
-    except Exception as e:
-        print(f"❌ 임베딩 오류: {e}")
-        # 실패 시 빈 임베딩 반환
-        return [[0.0] * EMBEDDING_DIM for _ in texts]
+    response = openai_client.embeddings.create(
+        model=EMBEDDING_MODEL, input=texts, dimensions=EMBEDDING_DIM
+    )
+    vectors = [item.embedding for item in sorted(response.data, key=lambda item: item.index)]
+    if len(vectors) != len(texts) or any(len(v) != EMBEDDING_DIM or not any(v) for v in vectors):
+        raise ValueError("Invalid embedding response")
+    return vectors
 
 
 def generate_bulk_actions(
@@ -144,7 +132,7 @@ def process_batch(es: Elasticsearch, docs: List[Dict]) -> tuple:
     
     # ES 업데이트
     actions = list(generate_bulk_actions(docs, embeddings))
-    success, failed = bulk(es, actions, raise_on_error=False)
+    success, failed = bulk(es, actions, refresh="wait_for", raise_on_error=False)
     
     failed_count = len(failed) if failed else 0
     return success, failed_count
@@ -153,7 +141,7 @@ def process_batch(es: Elasticsearch, docs: List[Dict]) -> tuple:
 def main():
     """메인 실행 함수"""
     print("=" * 60)
-    print("ES 임베딩 생성 (병렬 처리)")
+    print("ES 임베딩 생성")
     print(f"  모델: {EMBEDDING_MODEL}")
     print(f"  배치 크기: {BATCH_SIZE}")
     print("=" * 60)
@@ -192,6 +180,8 @@ def main():
         
         try:
             success, failed = process_batch(es, docs)
+            if failed or not success:
+                raise RuntimeError("Elasticsearch update failed")
             total_success += success
             total_failed += failed
             
@@ -206,9 +196,7 @@ def main():
                   f"{speed:.1f}개/초 | 남은 시간: {remaining:.0f}초")
             
         except Exception as e:
-            print(f"❌ 배치 {batch_num} 오류: {e}")
-            total_failed += len(docs)
-            time.sleep(1)
+            sys.exit(f"배치 {batch_num} 중단 ({type(e).__name__}). 원인을 해결하고 다시 실행하세요.")
     
     elapsed = time.time() - start_time
     

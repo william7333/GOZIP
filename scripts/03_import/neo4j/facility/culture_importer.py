@@ -104,7 +104,6 @@ class CultureImporter:
                 print(f"  Imported {len(df)} cinemas")
         
         print("Finished importing Culture nodes.")
-        self.link_culture()
     
     def _insert_culture_batch(self, session, batch):
         session.run("""
@@ -171,7 +170,7 @@ class CultureImporter:
                     MATCH (p:Property)
                     WITH p SKIP $offset LIMIT $limit
                     MATCH (c:Culture)
-                    WHERE point.distance(p.location, c.location) < 500
+                    WHERE point.distance(c.location, p.location) < 500
                     MERGE (p)-[r:NEAR_CULTURE]->(c)
                     SET r.distance = toInteger(round(point.distance(p.location, c.location))),
                         r.walking_time = toInteger(round((point.distance(p.location, c.location) * 1.3) / 80))
@@ -253,7 +252,6 @@ class CultureImporter:
                     print(f"    Park progress: {processed}/{total_rows} (100%)")
                     
         print("Finished importing Parks.")
-        self.link_park()
     
     def link_park(self):
         """Property와 Park 간 NEAR_PARK 관계 생성 (500m 이내)"""
@@ -275,7 +273,7 @@ class CultureImporter:
                     MATCH (p:Property)
                     WITH p SKIP $offset LIMIT $limit
                     MATCH (pk:Park)
-                    WHERE point.distance(p.location, pk.location) < 500
+                    WHERE point.distance(pk.location, p.location) < 500
                     MERGE (p)-[r:NEAR_PARK]->(pk)
                     SET r.distance = toInteger(round(point.distance(p.location, pk.location))),
                         r.walking_time = toInteger(round((point.distance(p.location, pk.location) * 1.3) / 80))
@@ -292,6 +290,8 @@ class CultureImporter:
 if __name__ == "__main__":
     importer = CultureImporter()
     importer.import_culture_nodes()
+    importer.link_culture()
     importer.import_park()
+    importer.link_park()
     Database.close()
 

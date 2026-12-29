@@ -34,10 +34,6 @@ const nextConfig = {
   async rewrites() {
     return [
       {
-        source: '/rag/:path*',
-        destination: `${process.env.SERVER_RAG_URL || 'http://localhost:8001'}/:path*`,
-      },
-      {
         source: '/api/:path((?!auth/).*)',
         destination: `${process.env.SERVER_API_URL || 'http://localhost:8000'}/api/:path`,
       },

@@ -55,7 +55,6 @@ class AnimalImporter:
                 session.run(query, batch=batch)
                 
         print("Finished importing Pet Playgrounds.")
-        self.link_pet_places()
 
     def link_pet_places(self):
         print("Linking Pet Playgrounds (1km)...")
@@ -65,7 +64,7 @@ class AnimalImporter:
             CALL {
                 WITH p
                 MATCH (pp:PetPlayground)
-                WHERE point.distance(p.location, pp.location) < 1000
+                WHERE point.distance(pp.location, p.location) < 1000
                 MERGE (p)-[r:NEAR_PET_PLAYGROUND]->(pp)
                 SET r.distance = toInteger(round(point.distance(p.location, pp.location))),
                     r.walking_time = toInteger(round((point.distance(p.location, pp.location) * 1.3) / 80))
@@ -133,7 +132,6 @@ class AnimalImporter:
                 session.run(query, batch=batch)
         
         print("Finished importing Animal Stores (Hospital, PetShop).")
-        self.link_pet_stores()
 
     def link_pet_stores(self):
         print("Linking Animal Stores (500m)...")
@@ -144,7 +142,7 @@ class AnimalImporter:
             CALL {
                 WITH p
                 MATCH (ah:AnimalHospital)
-                WHERE point.distance(p.location, ah.location) < 500
+                WHERE point.distance(ah.location, p.location) < 500
                 MERGE (p)-[r:NEAR_ANIMAL_HOSPITAL]->(ah)
                 SET r.distance = toInteger(round(point.distance(p.location, ah.location))),
                     r.walking_time = toInteger(round((point.distance(p.location, ah.location) * 1.3) / 80))
@@ -157,7 +155,7 @@ class AnimalImporter:
             CALL {
                 WITH p
                 MATCH (ps:PetShop)
-                WHERE point.distance(p.location, ps.location) < 500
+                WHERE point.distance(ps.location, p.location) < 500
                 MERGE (p)-[r:NEAR_PET_SHOP]->(ps)
                 SET r.distance = toInteger(round(point.distance(p.location, ps.location))),
                     r.walking_time = toInteger(round((point.distance(p.location, ps.location) * 1.3) / 80))

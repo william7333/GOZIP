@@ -379,12 +379,8 @@ class DatabaseManager:
     
     def create_table(self):
         """결과 저장 테이블 생성 (간소화 + 영어 컬럼명 + 외래키)"""
-        # 기존 테이블 삭제
-        drop_sql = f"DROP TABLE IF EXISTS {RESULTS_TABLE} CASCADE;"
-        self.cursor.execute(drop_sql)
-        
         create_sql = f"""
-        CREATE TABLE {RESULTS_TABLE} (
+        CREATE TABLE IF NOT EXISTS {RESULTS_TABLE} (
             id SERIAL PRIMARY KEY,
             land_num VARCHAR(50) NOT NULL,
             predicted_class INTEGER NOT NULL,
@@ -406,9 +402,9 @@ class DatabaseManager:
         );
         
         -- 인덱스 생성
-        CREATE INDEX idx_price_class_land_num ON {RESULTS_TABLE}(land_num);
-        CREATE INDEX idx_price_class_label_kr ON {RESULTS_TABLE}(predicted_label_kr);
-        CREATE INDEX idx_price_class_predicted_at ON {RESULTS_TABLE}(predicted_at);
+        CREATE INDEX IF NOT EXISTS idx_price_class_land_num ON {RESULTS_TABLE}(land_num);
+        CREATE INDEX IF NOT EXISTS idx_price_class_label_kr ON {RESULTS_TABLE}(predicted_label_kr);
+        CREATE INDEX IF NOT EXISTS idx_price_class_predicted_at ON {RESULTS_TABLE}(predicted_at);
         
         -- 코멘트 추가
         COMMENT ON TABLE {RESULTS_TABLE} IS '월세 매물 가격 분류 결과 (AI 모델 예측)';

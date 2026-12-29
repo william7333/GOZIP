@@ -16,7 +16,6 @@
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.11-3776AB?style=for-the-badge&logo=python&logoColor=white"/>
   <img src="https://img.shields.io/badge/Django-4.2-092E20?style=for-the-badge&logo=django&logoColor=white"/>
-  <img src="https://img.shields.io/badge/FastAPI-0.109-009688?style=for-the-badge&logo=fastapi&logoColor=white"/>
   <img src="https://img.shields.io/badge/Next.js-14-000000?style=for-the-badge&logo=next.js&logoColor=white"/>
   <img src="https://img.shields.io/badge/TypeScript-5.3-3178C6?style=for-the-badge&logo=typescript&logoColor=white"/>
 </p>
@@ -218,12 +217,12 @@
 
 - **Framework**: Django 4.2 + Django REST Framework
 - **Language**: Python 3.11
-- **API**: FastAPI (RAG 서버, 추천 서버)
+- **챗봇**: Django ASGI + LangGraph
 - **Authentication**: JWT (djangorestframework-simplejwt)
 
 ### Database
 
-- **Relational DB**: PostgreSQL 16 + pgvector (벡터 검색)
+- **Relational DB**: PostgreSQL 16
 - **Graph DB**: Neo4j 5.15 (APOC 플러그인)
 - **Cache**: Redis 7
 
@@ -269,11 +268,11 @@ flowchart TB
 
     subgraph BACKEND["⚙️ Backend Layer"]
         DJANGO["Django REST API<br/>JWT 인증 | 매물 CRUD | 커뮤니티 API"]
+        RAG["LangGraph | 챗봇 응답"]
     end
 
-    subgraph AI_SERVICES["🤖 AI Services"]
-        RAG["RAG Server (FastAPI)<br/>LangGraph | 챗봇 응답"]
-        RECO["Reco Server (FastAPI)<br/>신뢰도 ML | 가격 ML"]
+    subgraph ML_JOBS["ML"]
+        ML["모델 적용 스크립트<br/>중개사 신뢰도 | 월세 가격 분류"]
     end
 
     subgraph DATA["🗄️ Data Layer"]
@@ -289,12 +288,13 @@ flowchart TB
 
     USER --> NEXT
     NEXT -->|REST API| DJANGO
-    DJANGO --> RAG
-    DJANGO --> RECO
+    DJANGO -->|/api/chatbot/query/| RAG
+    ML --> POSTGRES
     DJANGO --> NEO4J
     DJANGO --> POSTGRES
     DJANGO --> ES
-    DJANGO --> REDIS
+    RAG --> REDIS
+    RAG --> POSTGRES
     RAG --> OPENAI
     RAG --> NEO4J
     RAG --> ES
@@ -315,9 +315,9 @@ flowchart TB
 **2️⃣ 챗봇 대화 흐름**
 
 ```
-사용자 질문 → Frontend → RAG Server → LangGraph Pipeline:
+사용자 질문 → Frontend → Django → LangGraph Pipeline:
    ├── 1. query_analyzer_node (질문 분류/의도 추출)
-   ├── 2. neo4j_search_node + vector_search_node (병렬 검색)
+   ├── 2. 조건에 따라 Neo4j, Elasticsearch 검색
    ├── 3. soft_filter_rerank_node (재정렬 및 랭킹)
    ├── 4. sql_search_node (상세 정보 조회)
    └── 5. generate_node (LLM 응답 생성)
@@ -327,10 +327,10 @@ flowchart TB
 **3️⃣ ML 모델 추론 흐름**
 
 ```
-매물 데이터 → Reco Server
+매물 데이터 → scripts/03_import/
    ├── Trust Model (중개사 신뢰도: 골드/실버/브론즈)
    └── Price Model (가격 적정성: 저렴/적정/비쌈)
-→ Backend → Frontend
+→ PostgreSQL → Backend → Frontend
 ```
 
 ---
@@ -496,9 +496,12 @@ Zscore_조정 = Zscore + 대표자구분_가중치
 flowchart LR
     A[사용자 질문] --> B[query_analyzer]
     B --> C[neo4j_search]
-    B --> D[vector_search]
-    C --> E[soft_filter_rerank]
-    D --> E
+    B --> D[es_keyword_search]
+    B --> I[추가 질문 또는 안내]
+    C --> D
+    C --> F
+    D --> F
+    D --> E[soft_filter_rerank]
     E --> F[sql_search]
     F --> G[generate]
     G --> H[응답]
@@ -508,14 +511,13 @@ flowchart LR
 
 | 노드 | 파일 경로 | 역할 |
 |:----:|:----------|:-----|
-| query_analyzer_node | apps/rag/nodes/query_analyzer_node.py | 사용자 질문 분류 및 의도/엔티티 추출 |
-| neo4j_search_node | apps/rag/nodes/neo4j_search_node.py | Neo4j 기반 관계·거리 검색 (후보 탐색) |
-| sql_search_node | apps/rag/nodes/sql_search_node.py | PostgreSQL에서 매물 상세 조회 |
-| es_search_node | apps/rag/nodes/es_search_node.py | Elasticsearch 텍스트/벡터 검색 및 후보 수집 |
-| vector_search_node | apps/rag/nodes/vector_search_node.py | 임베딩 기반 유사도 검색 (벡터 검색) |
-| soft_filter_rerank_node | apps/rag/nodes/soft_filter_rerank_node.py | 텍스트 재정렬 및 소프트 필터 적용 (랭킹 보정) |
-| generate_node | apps/rag/nodes/generate_node.py | LLM 호출 및 응답 생성·포맷팅 (최종 출력) |
-| style_mapping | apps/rag/nodes/style_mapping.py | 응답 스타일/포맷 매핑 (선택적 후처리) |
+| query_analyzer_node | apps/backend/apps/chatbot/nodes/query_analyzer_node.py | 사용자 질문 분류 및 의도/엔티티 추출 |
+| neo4j_search_node | apps/backend/apps/chatbot/nodes/neo4j_search_node.py | Neo4j 기반 관계·거리 검색 (후보 탐색) |
+| sql_search_node | apps/backend/apps/chatbot/nodes/sql_search_node.py | PostgreSQL에서 매물 상세 조회 |
+| es_search_node | apps/backend/apps/chatbot/nodes/es_search_node.py | 추가 질문 단계의 매물 후보 필터링 |
+| soft_filter_rerank_node | apps/backend/apps/chatbot/nodes/soft_filter_rerank_node.py | 벡터 유사도 기반 재정렬 |
+| generate_node | apps/backend/apps/chatbot/nodes/generate_node.py | LLM 호출 및 응답 생성·포맷팅 (최종 출력) |
+| style_mapping | apps/backend/apps/chatbot/nodes/style_mapping.py | 응답 스타일/포맷 매핑 (선택적 후처리) |
 
 ### 주요 기능
 

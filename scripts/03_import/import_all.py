@@ -144,7 +144,6 @@ def main():
         # 1. 환경 변수 검증
         print("\n[사전 검증] 환경 변수 확인 중...")
         Config.validate_env_vars()
-        Config.validate_kakao_api_key()
         print("✓ 환경 변수 확인 완료")
         
         # 2. DB 연결 확인

@@ -1,91 +1,13 @@
 import sys
-import os
-import pandas as pd
-import requests
-import time
 from pathlib import Path
 
-# Add scripts/data_import to path
-sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
-from config import Config
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from database import Database
+
 
 class PetScoreImporter:
     def __init__(self):
         self.driver = Database.get_driver()
-        self.base_dir = Path(Config.BASE_DIR)
-        self.kakao_api_key = Config.KAKAO_API_KEY
-        
-    def get_coords(self, address):
-        """카카오 API를 이용해 주소를 좌표로 변환"""
-        if not address or not self.kakao_api_key:
-            return None, None
-            
-        url = "https://dapi.kakao.com/v2/local/search/address.json"
-        headers = {"Authorization": f"KakaoAK {self.kakao_api_key}"}
-        params = {"query": address}
-        
-        try:
-            response = requests.get(url, headers=headers, params=params, timeout=5)
-            if response.status_code == 200:
-                data = response.json()
-                if data['documents']:
-                    return float(data['documents'][0]['y']), float(data['documents'][0]['x'])
-        except Exception as e:
-            print(f"  [Error] Geocoding failed for {address}: {e}")
-        return None, None
-
-    def import_nodes(self):
-        """반려동물 전용 시설(놀이터 등) 노드 생성"""
-        print("Importing PetPlayground nodes...")
-        playground_csv = self.base_dir / "data" / "GraphDB_data" / "animal" / "animal_places.csv"
-        
-        if not playground_csv.exists():
-            print(f"File not found: {playground_csv}")
-            return
-
-        try:
-            df = pd.read_csv(playground_csv, encoding='utf-8')
-        except:
-            df = pd.read_csv(playground_csv, encoding='cp949')
-
-        with self.driver.session() as session:
-            session.run("CREATE CONSTRAINT IF NOT EXISTS FOR (p:PetPlayground) REQUIRE p.id IS UNIQUE")
-            
-            query = """
-            UNWIND $batch AS row
-            MERGE (p:PetPlayground {id: row.id})
-            SET p.name = row.name,
-                p.latitude = toFloat(row.lat),
-                p.longitude = toFloat(row.lon),
-                p.location = point({latitude: toFloat(row.lat), longitude: toFloat(row.lon)})
-            """
-            
-            batch = []
-            for i, row in df.iterrows():
-                # 주소 컬럼(위치)에서 좌표 추출
-                lat, lon = None, None
-                if '위도' in row and pd.notna(row['위도']):
-                    lat, lon = row['위도'], row['경도']
-                # 좌표 데이터가 이미 있으므로 지오코딩 불필요
-                # elif '위치' in row:
-                #     lat, lon = self.get_coords(row['위치'])
-                #     time.sleep(0.1) # Rate limit 방지
-                
-                if lat and lon:
-                    batch.append({
-                        "id": f"PG_{i}",
-                        "name": row.get('공원명') or row.get('시설명'),
-                        "lat": lat,
-                        "lon": lon
-                    })
-                
-                if len(batch) >= 100:
-                    session.run(query, batch=batch)
-                    batch = []
-            if batch:
-                session.run(query, batch=batch)
-        print("Finished importing PetPlayground nodes.")
 
     def calculate_scores(self):
         """매물별 반려동물 온도 계산 및 저장 (NEAR_* 관계 기반 - 최적화)"""
@@ -175,6 +97,5 @@ class PetScoreImporter:
 
 if __name__ == "__main__":
     importer = PetScoreImporter()
-    importer.import_nodes()
     importer.calculate_scores()
     Database.close()

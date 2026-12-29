@@ -1,6 +1,5 @@
 # Only dependency manifests are needed to build local images.
 **
 !apps/backend/requirements.txt
-!apps/rag/requirements.txt
 !apps/reco/requirements.txt
 !scripts/requirements.txt

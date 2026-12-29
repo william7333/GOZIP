@@ -1,5 +1,4 @@
-from common.state import RAGState
-from common.search_logging import log_user_search
+from apps.chatbot.state import RAGState
 import json
 import time
 
@@ -12,12 +11,10 @@ def generate(state: RAGState) -> RAGState:
     start_time = time.time()
     
     question = state["question"]
-    session_id = state.get("session_id")
     graph_results = state.get("graph_results", [])
     sql_results = state.get("sql_results", [])
     search_context = state.get("search_context")
     use_cache = state.get("use_cache", False)
-    price_conditions = state.get("price_conditions", {})
     
     print(f"\n{'='*60}")
     print(f"[LLM] 🚀 답변 생성 시작")
@@ -233,34 +230,13 @@ def generate(state: RAGState) -> RAGState:
     if not context or len(context) == 0:
         print(f"[Generate] ⚠️ No results found - returning 'no match' message")
         state["answer"] = "죄송합니다. 해당 조건을 만족하는 매물이 없습니다."
-        state["full_results"] = []
-        
-        # 결과 없음도 로그 저장 (Requirements 1.1, 6.4)
-        search_duration_ms = int((time.time() - start_time) * 1000)
-        filters = {}
-        if price_conditions:
-            filters['price_conditions'] = price_conditions
-        if use_cache:
-            filters['use_cache'] = True
-        
-        log_user_search(
-            query=question,
-            result_ids=[],
-            filters=filters,
-            session_id=session_id,
-            search_duration_ms=search_duration_ms,
-            search_type='rag'
-        )
-        print(f"[Generate] 📝 Search log queued (no results): {search_duration_ms}ms")
         
         return state
     
-    # Store full results for Redis caching
-    full_results = context
     
     # Select top 3 for display
     context_for_display = context[:3]
-    print(f"[Generate] 📊 Showing top 3 out of {len(full_results)} total results")
+    print(f"[Generate] 📊 Showing top 3 out of {len(context)} total results")
     
     # ------------------------------------------------------------------
     # [Input Diet] LLM 입력 데이터 최적화
@@ -502,42 +478,5 @@ def generate(state: RAGState) -> RAGState:
     print(f"[LLM] ✅ 완료: {len(context)}개 매물 답변 | 시간: {llm_elapsed}ms")
     
     state["answer"] = answer
-    state["full_results"] = full_results  # Store all results for Redis caching
-    
-    # ==========================================================================
-    # 검색 로그 저장 (Requirements 1.1, 6.4)
-    # ==========================================================================
-    # 검색 소요 시간 계산
-    search_duration_ms = int((time.time() - start_time) * 1000)
-    
-    # 결과 매물 ID 목록 추출
-    result_ids = []
-    for item in full_results:
-        prop_id = item.get('p.id') or item.get('id')
-        if prop_id:
-            result_ids.append(str(prop_id))
-    
-    # 필터 조건 수집
-    filters = {}
-    if price_conditions:
-        filters['price_conditions'] = price_conditions
-    if use_cache:
-        filters['use_cache'] = True
-    if search_context:
-        filters['search_context'] = {
-            'location': search_context.get('location', ''),
-            'criteria': search_context.get('criteria', [])
-        }
-    
-    # 비동기 로그 저장
-    log_user_search(
-        query=question,
-        result_ids=result_ids,
-        filters=filters,
-        session_id=session_id,
-        search_duration_ms=search_duration_ms,
-        search_type='rag'
-    )
-    print(f"[Generate] 📝 Search log queued: {len(result_ids)} results, {search_duration_ms}ms")
     
     return state

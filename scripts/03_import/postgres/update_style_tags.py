@@ -99,40 +99,40 @@ def update_style_tags():
             file_path = os.path.join(data_dir, json_file)
             print(f"[처리 중] {json_file}")
         
-        with open(file_path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        
-        updated = 0
-        for item in data:
-            land_num = item.get("매물번호")
-            if not land_num:
-                continue
-            
-            # style_tags 추출 (PostgreSQL 배열로 저장)
-            style_tags = item.get("style_tags") or item.get("스타일태그")
-            if isinstance(style_tags, str):
-                # 문자열인 경우 쉼표로 분리하여 리스트로 변환
-                style_tags = [tag.strip() for tag in style_tags.split(",")]
-            elif not isinstance(style_tags, list):
-                style_tags = None
-            
-            # search_text 추출
-            search_text = item.get("search_text") or item.get("검색텍스트")
-            
-            if style_tags or search_text:
-                cur.execute("""
-                    UPDATE land 
-                    SET style_tags = %s, search_text = %s
-                    WHERE land_num = %s
-                """, (style_tags, search_text, land_num))
-                
-                if cur.rowcount > 0:
-                    updated += 1
-        
-        conn.commit()
-        print(f"  ✓ {updated}건 업데이트 완료")
-        total_updated += updated
-    
+            with open(file_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+
+            updated = 0
+            for item in data:
+                land_num = item.get("매물번호")
+                if not land_num:
+                    continue
+
+                # style_tags 추출 (PostgreSQL 배열로 저장)
+                style_tags = item.get("style_tags") or item.get("스타일태그")
+                if isinstance(style_tags, str):
+                    # 문자열인 경우 쉼표로 분리하여 리스트로 변환
+                    style_tags = [tag.strip() for tag in style_tags.split(",")]
+                elif not isinstance(style_tags, list):
+                    style_tags = None
+
+                # search_text 추출
+                search_text = item.get("search_text") or item.get("검색텍스트")
+
+                if style_tags or search_text:
+                    cur.execute("""
+                        UPDATE land
+                        SET style_tags = %s, search_text = %s
+                        WHERE land_num = %s
+                    """, (style_tags, search_text, land_num))
+
+                    if cur.rowcount > 0:
+                        updated += 1
+
+            conn.commit()
+            print(f"  ✓ {updated}건 업데이트 완료")
+            total_updated += updated
+
     # 결과 확인
     cur.execute("SELECT COUNT(*) FROM land WHERE style_tags IS NOT NULL")
     with_tags = cur.fetchone()[0]

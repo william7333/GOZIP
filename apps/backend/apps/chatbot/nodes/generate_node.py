@@ -1,12 +1,9 @@
+from apps.chatbot.llm import FollowUps, structured_response
 from apps.chatbot.state import RAGState
 import json
 import time
 
 def generate(state: RAGState) -> RAGState:
-    from langchain_openai import ChatOpenAI
-    from langchain_core.prompts import ChatPromptTemplate
-    from langchain_core.output_parsers import StrOutputParser
-
     # 검색 시작 시간 기록 (로깅용)
     start_time = time.time()
     
@@ -371,112 +368,34 @@ def generate(state: RAGState) -> RAGState:
                  
         slim_context.append(new_item)
 
-    # Input Size 로깅
-    import json
-    input_str = json.dumps(slim_context, ensure_ascii=False)
-    print(f"[Generate] 📉 Optimized Context Size: {len(str(context_for_display))} -> {len(input_str)} chars")
-    print(f"[Generate] 🤖 Sending to LLM (Parallel Batch)...\n")
+    # 가격, 주소, 순위, 링크는 검색 결과에서 그대로 표시한다.
+    parts = []
+    for rank, item in enumerate(slim_context, 1):
+        details = item.get("postgres_details", {})
+        parts.append(f"""**{rank}순위**
+- 주소: {details.get('address') or '주소 정보 없음'}
+- 가격: {details.get('formatted_price') or '가격 정보 없음'}
+- 면적: {details.get('listing_area') or '정보 없음'}
+- 구성: {details.get('listing_room') or '정보 없음'}
+- 역: {item.get('formatted_poi') or '정보 없음'}
+{item.get('detail_link', '')}""")
 
-    # 검색 컨텍스트 정보
-    context_info = ""
-    if search_context:
-        context_info = f"""
-📌 이전 검색 조건:
-- 위치: {search_context.get('location', '')}
-- 적용된 필터: {', '.join(search_context.get('criteria', []))}
+    if parts:
+        try:
+            suggestions = structured_response(
+                FollowUps,
+                "서울 매물 검색 사용자가 이어서 입력할 짧고 서로 다른 한국어 질문 두 개를 작성하세요. "
+                "검색 조건을 좁히거나 바꿀 수 있도록 한 줄씩 번호 없이 작성하세요.",
+                json.dumps({
+                    "question": question,
+                    "previous_search": search_context if use_cache else None,
+                    "listings": parts,
+                }, ensure_ascii=False),
+            )
+            parts.append("💡 추가질문\n" + "\n".join(q.strip() for q in suggestions.questions))
+        except Exception as exc:
+            print(f"[Generate] 후속 질문 생성 실패: {type(exc).__name__}")
 
-현재 질문은 위 조건을 기반으로 {'추가 필터링' if use_cache else '새 검색'}입니다.
-"""
-
-    # Simple generation using LLM
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
-    
-    # ------------------------------------------------------------------
-    # [Parallel Generation] 병렬 생성 (분신술 전략)
-    # ------------------------------------------------------------------
-    # 1. 배치 입력 준비
-    batch_inputs = []
-    for i, item in enumerate(slim_context):
-        # 마지막 항목인지 확인
-        is_last = (i == len(slim_context) - 1)
-        
-        # 추가 질문 섹션 준비 (마지막 항목에만 포함)
-        followup_section = ""
-        if is_last:
-            followup_section = f"\n추가질문 2개 제안\n질문: {question}"
-            
-        batch_inputs.append({
-            "rank": f"{i+1}순위",
-            "context_info": context_info if i == 0 else "", # 컨텍스트는 첫 번째만 줘도 충분하지만 다 줘도 무방
-            # LLM에게는 매물 하나만 리스트로 전달 (그래야 기존 포맷 유지 쉬움)
-            "context": [item], 
-            "followup_section": followup_section
-        })
-        
-    # 2. 단일 매물용 프롬프트 정의
-    single_prompt = ChatPromptTemplate.from_template(
-        """부동산 AI. 매물 1개 요약.
-{context_info}
-**매물**: {context}
-
-**포맷**:
-**{rank}**
-- 주소: [postgres_details.address]
-- 가격: [postgres_details.formatted_price]
-- 면적: [postgres_details.listing_area]
-- 구성: [postgres_details.listing_room]
-- 역: [formatted_poi]
-[detail_link]
-{followup_section}"""
-    )
-    
-    chain = single_prompt | llm | StrOutputParser()
-    
-    print(f"[Generate] 🚀 Executing parallel batch generation (Workers: {len(batch_inputs)})...")
-    
-    # 3. 병렬 실행 (Batch) with fallback
-    try:
-        # batch 호출로 병렬 처리 (속도 3배 향상)
-        results = chain.batch(batch_inputs)
-        
-        # 4. 결과 합치기
-        answer = "\n\n".join(results)
-    except Exception as e:
-        print(f"[Generate] ⚠️ OpenAI API failed: {e}")
-        print(f"[Generate] 🔄 Generating fallback response from property data...")
-        
-        # Fallback: OpenAI 없이 간단한 응답 생성
-        fallback_parts = []
-        for i, item in enumerate(slim_context):
-            details = item.get('postgres_details', {})
-            rank = i + 1
-            
-            address = details.get('address', '주소 정보 없음')
-            price = details.get('formatted_price', '가격 정보 없음')
-            area = details.get('listing_area', '')
-            room = details.get('listing_room', '')
-            poi = item.get('formatted_poi', '')
-            link = item.get('detail_link', '')
-            
-            fallback_text = f"""**{rank}순위**
-- 주소: {address}
-- 가격: {price}
-- 면적: {area}
-- 구성: {room}
-- 역: {poi}
-{link}"""
-            fallback_parts.append(fallback_text)
-        
-        answer = "\n\n".join(fallback_parts)
-        print(f"[Generate] ✅ Fallback response generated: {len(fallback_parts)} properties")
-
-
-
-
-    
-    llm_elapsed = int((time.time() - start_time) * 1000)
-    print(f"[LLM] ✅ 완료: {len(context)}개 매물 답변 | 시간: {llm_elapsed}ms")
-    
-    state["answer"] = answer
-    
+    state["answer"] = "\n\n".join(parts)
+    print(f"[Generate] 매물 {len(slim_context)}건, {time.time() - start_time:.2f}s")
     return state

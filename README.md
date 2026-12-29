@@ -24,7 +24,6 @@
   <img src="https://img.shields.io/badge/Neo4j-5.15-4581C3?style=for-the-badge&logo=neo4j&logoColor=white"/>
   <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white"/>
   <img src="https://img.shields.io/badge/Elasticsearch-8.17-005571?style=for-the-badge&logo=elasticsearch&logoColor=white"/>
-  <img src="https://img.shields.io/badge/LangChain-0.3-1C3C3C?style=for-the-badge&logo=langchain&logoColor=white"/>
   <img src="https://img.shields.io/badge/Docker-24-2496ED?style=for-the-badge&logo=docker&logoColor=white"/>
 </p>
 
@@ -237,8 +236,8 @@
 
 ### AI/ML
 
-- **LLM**: OpenAI GPT-4, gpt-4o-mini
-- **Framework**: LangChain, LangGraph
+- **LLM**: OpenAI Responses API (기본 모델 `gpt-6-luna`)
+- **Framework**: LangGraph
 - **ML Libraries**: scikit-learn, LightGBM, XGBoost, SHAP
 - **Embeddings**: OpenAI text-embedding-ada-002
 
@@ -283,7 +282,7 @@ flowchart TB
     end
 
     subgraph EXTERNAL["🌐 External"]
-        OPENAI["OpenAI API<br/>GPT-4o-mini"]
+        OPENAI["OpenAI API<br/>GPT-6 Luna"]
     end
 
     USER --> NEXT

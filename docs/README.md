@@ -11,6 +11,7 @@
 | `POSTGRES_PASSWORD`, `NEO4J_PASSWORD` | Compose 실행에 필수 |
 | `DJANGO_SECRET_KEY`, `NEXTAUTH_SECRET` | 인증과 세션 서명. 각각 `openssl rand -hex 32`로 생성 |
 | `OPENAI_API_KEY` | 챗봇, 검색 문구 생성, 벡터 임베딩 |
+| `OPENAI_MODEL` | 질문 분석, 후속 질문, 매물 전처리에 공통으로 쓰는 Responses API 모델. 기본값은 `gpt-6-luna`이며 임베딩은 `text-embedding-3-large`로 유지한다. |
 | `NEXT_PUBLIC_KAKAO_MAP_KEY` | 브라우저 지도용 JavaScript 키 |
 
 기존 매물과 중개사 CSV를 적재할 때는 아래 설정을 생략한다. 새로 수집할 때만 `.env`에 추가한다.
@@ -61,6 +62,8 @@ docker compose exec backend python manage.py changepassword user@example.com
 ```
 
 ## 4. 선택 기능
+
+벡터 검색을 준비할 때는 [매물 임베딩 비용과 검색 개선 계획](embedding-plan.md)에서 재적재 시 벡터 보존 문제와 예상 비용을 먼저 확인한다.
 
 [통합 적재기](../scripts/03_import/import_all.py)의 기본 실행에는 아래 세 단계가 포함되지 않는다. 필요한 명령만 실행한다.
 

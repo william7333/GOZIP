@@ -1,63 +1,15 @@
-"""
-직방 크롤링 데이터를 피터팬 형식으로 변환 + search_text/style_tags 생성
-4개 모델 독립 병렬 처리 버전
+"""직방 매물을 피터팬 형식으로 변환하고 누락된 검색 문구와 태그를 생성한다."""
 
-=============================================================================
-사용법:
-    python preprocess_zigbang.py
-=============================================================================
-"""
-
-import os
-import re
-import json
 import asyncio
+import json
 from pathlib import Path
-from dotenv import load_dotenv
-from openai import AsyncOpenAI
-import threading
-from collections import deque
 
-# .env 로드
-load_dotenv(Path(__file__).parent.parent.parent / ".env")
+from listing_text import MODEL, generate_listing_text
 
-# 설정
-MODELS = ["gpt-5-mini", "gpt-4.1-nano", "gpt-4.1-mini"]
-CONCURRENT_PER_MODEL = 100  # 모델당 동시 처리
 SAVE_INTERVAL = 100  # 저장 간격
 
 DATA_DIR = Path(__file__).parent.parent / "01_crawling" / "zigbang" / "data"
 OUTPUT_DIR = Path(__file__).parent.parent.parent / "data" / "RDB" / "zigbangland"
-
-# OpenAI 비동기 클라이언트
-client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-
-# 스타일 태그 후보 (34개)
-STYLE_TAGS = [
-    "깔끔함", "세련됨", "아늑함", "모던함", "럭셔리함", "탁트인전망", "화이트톤인테리어",
-    "실용적임", "풀옵션", "채광좋음", "조용함", "넓은공간", "수납공간많음", "복층구조", "테라스있음",
-    "1인가구추천", "신혼부부추천", "직장인추천", "학생추천", "재택근무추천",
-    "신축", "가성비좋음", "반려동물가능", "주차가능", "보안좋음", "엘리베이터있음", "분리형원룸",
-    "에어컨있음", "세탁기있음", "냉장고있음", "인덕션있음",
-    "고층", "저층", "남향"
-]
-
-SYSTEM_PROMPT = f"""당신은 부동산 매물 설명을 작성하는 전문가입니다.
-
-주어진 매물 정보를 바탕으로 다음 두 가지를 생성하세요:
-
-1) search_text
-- 3~6문장의 자연스러운 한국어 매물 설명
-- 핵심 정보(위치, 건물 종류, 층수, 면적, 가격, 옵션 등) 포함
-- 객관적이고 읽기 편한 문장
-- 상세설명의 중개사 홍보/광고는 무시하고 매물 정보만 활용
-
-2) style_tags
-- 다음 중 1~5개 선택: {STYLE_TAGS}
-- 매물 정보에 근거하여 적절한 태그만 선택
-
-JSON만 출력: {{"search_text": "설명", "style_tags": ["태그1", "태그2"]}}"""
-
 
 def transform_zigbang_to_peterpan(item: dict) -> dict:
     """직방 데이터를 피터팬 형식으로 변환"""
@@ -182,116 +134,7 @@ def extract_listing_info(item: dict) -> str:
     return "\n".join(parts)
 
 
-def parse_retry_after(error_message: str) -> float:
-    match = re.search(r'try again in (\d+(?:\.\d+)?)(ms|s)', error_message)
-    if match:
-        value = float(match.group(1))
-        unit = match.group(2)
-        if unit == 'ms':
-            return value / 1000
-        return value
-    return 1.0
-
-
-# 모델별 진행 상황 추적
-model_stats = {}
-model_totals = {}
-stats_lock = threading.Lock()
-
-
-def update_stats(model: str, success: bool = True):
-    with stats_lock:
-        if model not in model_stats:
-            model_stats[model] = {"completed": 0, "failed": 0}
-        if success:
-            model_stats[model]["completed"] += 1
-        else:
-            model_stats[model]["failed"] += 1
-
-
-def print_progress_bars():
-    """4개 모델 각각 프로그레스 바 표시"""
-    with stats_lock:
-        lines = []
-        for model in MODELS:
-            total = model_totals.get(model, 0)
-            if total == 0:
-                continue
-            completed = model_stats.get(model, {}).get("completed", 0)
-            percent = (completed / total) * 100 if total > 0 else 0
-            bar_len = 20
-            filled = int(bar_len * completed / total) if total > 0 else 0
-            bar = "█" * filled + "░" * (bar_len - filled)
-            short_name = model.replace("gpt-", "").replace("-mini", "m").replace("-nano", "n")
-            lines.append(f"{short_name:8} [{bar}] {completed:4}/{total} ({percent:5.1f}%)")
-        
-        # 커서 위로 이동해서 덮어쓰기
-        if lines:
-            print(f"\033[{len(lines)}A", end="")  # 커서 위로
-            for line in lines:
-                print(f"\r{line}          ")  # 줄 덮어쓰기
-
-
-async def generate_single(item: dict, idx: int, model: str, semaphore: asyncio.Semaphore, data: list, save_lock: asyncio.Lock, output_path: Path, batch_counter: dict):
-    """단일 매물 처리"""
-    async with semaphore:
-        listing_info = extract_listing_info(item)
-        
-        for attempt in range(10):
-            try:
-                response = await client.chat.completions.create(
-                    model=model,
-                    messages=[
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": listing_info}
-                    ],
-                    response_format={"type": "json_object"}
-                )
-                
-                result_text = response.choices[0].message.content
-                if result_text:
-                    result = json.loads(result_text.strip())
-                    result["style_tags"] = [t for t in result.get("style_tags", []) if t in STYLE_TAGS]
-                    
-                    # 결과 저장
-                    async with save_lock:
-                        data[idx]["search_text"] = result.get("search_text", "")
-                        data[idx]["style_tags"] = result.get("style_tags", [])
-                        batch_counter["count"] += 1
-                        
-                        # 100개마다 저장
-                        if batch_counter["count"] % SAVE_INTERVAL == 0:
-                            output_path.parent.mkdir(parents=True, exist_ok=True)
-                            with open(output_path, "w", encoding="utf-8") as f:
-                                json.dump(data, f, ensure_ascii=False, indent=2)
-                    
-                    update_stats(model, True)
-                    print_progress_bars()
-                    return
-                    
-            except Exception as e:
-                error_str = str(e)
-                if "429" in error_str or "rate_limit" in error_str.lower():
-                    wait_time = parse_retry_after(error_str)
-                    wait_time = max(wait_time, 0.1)
-                    await asyncio.sleep(wait_time)
-                elif attempt < 9:
-                    await asyncio.sleep(0.5)
-                else:
-                    update_stats(model, False)
-                    return
-
-
 async def process_file(input_path: Path, output_path: Path):
-    """파일 처리 - 4개 모델 독립 병렬"""
-    global model_stats, model_totals
-    model_stats = {}
-    model_totals = {}
-    
-    print(f"\n{'='*60}")
-    print(f"처리 중: {input_path.name}")
-    print(f"{'='*60}")
-    
     # 데이터 로드
     if output_path.exists():
         print(f"📂 기존 파일에서 이어서 처리")
@@ -317,59 +160,22 @@ async def process_file(input_path: Path, output_path: Path):
         print("✅ 모두 처리 완료!")
         return
     
-    # 모델별 할당량 계산
-    for i, (idx, item) in enumerate(to_process):
-        model = MODELS[i % len(MODELS)]
-        model_totals[model] = model_totals.get(model, 0) + 1
-    
-    # 모델별 세마포어
-    semaphores = {model: asyncio.Semaphore(CONCURRENT_PER_MODEL) for model in MODELS}
-    save_lock = asyncio.Lock()
-    batch_counter = {"count": already_done}
-    
-    print(f"\n🚀 4개 모델 동시 처리 시작 (각 {CONCURRENT_PER_MODEL}개 병렬)")
-    print("-" * 60)
-    
-    # 프로그레스 바 초기 출력 (4줄)
-    for model in MODELS:
-        total_m = model_totals.get(model, 0)
-        short_name = model.replace("gpt-", "").replace("-mini", "m").replace("-nano", "n")
-        bar = "░" * 20
-        print(f"{short_name:8} [{bar}]    0/{total_m} (  0.0%)")
-    
-    # 모든 태스크 생성 (라운드로빈으로 모델 할당)
-    tasks = []
-    for i, (idx, item) in enumerate(to_process):
-        model = MODELS[i % len(MODELS)]
-        task = generate_single(item, idx, model, semaphores[model], data, save_lock, output_path, batch_counter)
-        tasks.append(task)
-    
-    # 모든 태스크 동시 실행
-    await asyncio.gather(*tasks)
-    
-    # 최종 저장
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(output_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    
-    print(f"\n{'='*60}")
-    print("🎉 완료!")
-    print(f"📁 저장: {output_path}")
-    for model in MODELS:
-        if model in model_stats:
-            s = model_stats[model]
-            print(f"   {model}: 성공 {s['completed']}, 실패 {s['failed']}")
-    print("=" * 60)
+    for start in range(0, remaining, SAVE_INTERVAL):
+        batch = to_process[start:start + SAVE_INTERVAL]
+        results = await asyncio.gather(*(
+            generate_listing_text(extract_listing_info(item)) for _, item in batch
+        ))
+        for (idx, _), result in zip(batch, results):
+            data[idx].update(result)
+        with output_path.open("w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        print(f"저장 완료 {already_done + start + len(batch)}/{total}")
 
 
 async def main():
-    print("=" * 60)
-    print("직방 데이터 전처리 (4개 모델 독립 병렬)")
-    print(f"모델: {MODELS}")
-    print(f"모델당 동시: {CONCURRENT_PER_MODEL}개 (총 {CONCURRENT_PER_MODEL * len(MODELS)}개)")
-    print(f"저장 간격: {SAVE_INTERVAL}개")
-    print("=" * 60)
-    
+    print(f"직방 데이터 전처리 모델 {MODEL}")
+
     files = [
         ("zigbang_seoul_wolse.json", "zigbang_seoul_wolse_processed.json"),
         ("zigbang_seoul_jeonse.json", "zigbang_seoul_jeonse_processed.json"),

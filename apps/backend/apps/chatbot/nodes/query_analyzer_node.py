@@ -9,7 +9,7 @@ Query Analyzer Node - OpenAI 기반 하드/소프트 필터 분석 + 세션 위�
 5. 세션 위치 저장/비교 (Redis) → 위치 변경 시 캐시 무효화
 6. 스타일 매핑 적용 (자연어 → 시스템 태그 변환)
 """
-import os
+from apps.chatbot.llm import QueryAnalysis, structured_response
 import json
 import time
 from typing import Dict, List, Any
@@ -248,11 +248,8 @@ def analyze_query(state: RAGState) -> RAGState:
         print(f"[QueryAnalyzer] 📚 대화 히스토리: {len(conversation_history)}개")
     
     try:
-        from openai import OpenAI
-        client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-        
         # OpenAI로 필터 분석 + 캐시 관련성 판단
-        analysis = _analyze_with_openai(client, question, conversation_history)
+        analysis = _analyze_with_openai(question, conversation_history)
         
         elapsed = time.time() - start_time
         print(f"[QueryAnalyzer] ⏱️ 분석 완료: {elapsed:.2f}s")
@@ -438,7 +435,7 @@ def analyze_query(state: RAGState) -> RAGState:
             _sync_collected_to_filters(state, merged_conditions)
         
     except Exception as e:
-        print(f"[QueryAnalyzer] ❌ OpenAI 분석 실패: {e}, 규칙 기반 폴백 사용")
+        print(f"[QueryAnalyzer] ❌ OpenAI 분석 실패: {type(e).__name__}, 규칙 기반 폴백 사용")
         _fallback_analysis(state, question)
         
         # ★★★ 폴백에서 에러 감지 시 즉시 반환 ★★★
@@ -518,7 +515,7 @@ def _clear_session_location(session_id: str):
 
 
 
-def _analyze_with_openai(client, question: str, history: List[Dict] = None) -> Dict[str, Any]:
+def _analyze_with_openai(question: str, history: List[Dict] = None) -> Dict[str, Any]:
     """OpenAI API를 사용하여 질문 분석 + 검색 전략 결정"""
     
     history_text = ""
@@ -529,46 +526,7 @@ def _analyze_with_openai(client, question: str, history: List[Dict] = None) -> D
             a = turn.get('answer', '')[:100]
             history_text += f"Q{i}: {q}\nA{i}: {a}...\n"
     
-    def normalize_price(val):
-        """가격 문자열(예: '1억', '1억 5천')을 만원 단위 숫자로 변환"""
-        if val is None: return None
-        if isinstance(val, (int, float)): return int(val)
-        if not isinstance(val, str): return val
-        
-        val = val.replace(',', '').replace(' ', '')
-        try:
-            # "1억 5000" 또는 "1억 5천" -> 15000
-            if '억' in val:
-                parts = val.split('억')
-                eok = int(re.sub(r'[^0-9]', '', parts[0])) if parts[0] else 0
-                man = 0
-                if len(parts) > 1 and parts[1]:
-                    man_part = parts[1]
-                    if '천' in man_part:
-                        # "5천" -> 5000
-                        cheon_match = re.search(r'(\d+)천', man_part)
-                        if cheon_match:
-                            man = int(cheon_match.group(1)) * 1000
-                        else:
-                            # "천"만 있는 경우 (예: "억천") - 드물지만 처리
-                            man = 1000
-                    else:
-                        man_str = re.sub(r'[^0-9]', '', man_part)
-                        man = int(man_str) if man_str else 0
-                return eok * 10000 + man
-            
-            if '천' in val:
-                match = re.search(r'(\d+)천', val)
-                if match:
-                    return int(match.group(1)) * 1000
-                return 1000
-                
-            # 숫자만 있는 경우
-            return int(re.sub(r'[^0-9]', '', val))
-        except Exception:
-            return val
-
-    prompt = f"""사용자의 부동산 검색 질문을 분석하여 JSON 형식으로 반환하세요.
+    prompt = """사용자의 부동산 검색 질문을 분석하여 JSON 형식으로 반환하세요.
 
 ⚠️ 중요 규칙:
 - 사용자가 **명시적으로 언급한 조건만** 추출하세요.
@@ -603,42 +561,15 @@ def _analyze_with_openai(client, question: str, history: List[Dict] = None) -> D
 
 💰 가격 추출 규칙:
 - "60" 또는 "60만원" -> 60
-- "1억" -> "1억"
-- "1억 5천" -> "1억 5천"
+- "1억" -> 10000
+- "1억 5천" -> 15000
 - "2000/60" -> max_deposit: 2000, max_rent: 60
 - 숫자가 모호할 경우(예: "60정도") 한국 부동산 관례에 따라 월세는 만원 단위(60 = 60만원)로 해석하세요.
 - **절대로 60을 6000으로 변환하지 마세요.** (60은 60만원을 의미합니다)
-- **"1억"과 같은 표현은 그대로 "1억"으로 추출해도 됩니다.** (시스템에서 자동으로 10000으로 변환합니다)
-
-{history_text}
-현재 질문: "{question}"
-
-다음 형식으로 JSON만 반환하세요 (다른 텍스트 없이):
-{{
-    "hard_filters": {{
-        "location": "지하철역 또는 지역명 (없으면 빈 문자열, 부정적 감정이나 서울 외 지역이면 빈 문자열)",
-        "deal_type": "월세|전세|매매|단기임대 (없으면 빈 문자열)",
-        "building_type": "원투룸|빌라주택|오피스텔|아파트 (없으면 빈 문자열)",
-        "max_deposit": 보증금 상한 만원 단위 숫자 (없으면 null),
-        "min_deposit": 보증금 하한 만원 단위 숫자 (없으면 null),
-        "max_rent": 월세 상한 만원 단위 숫자 (없으면 null),
-        "max_size": 평수 상한 숫자 (없으면 null),
-        "max_distance": 역까지 도보 분 숫자 (없으면 null),
-        "facilities": ["subway", "convenience", "safety", "hospital", "park", "university"] 중 필요한 것들,
-        "options": ["세탁기", "에어컨", "냉장고", "인덕션", "가스레인지", "전자레인지", "건조기", "TV", "침대", "옷장", "책상", "풀옵션"] 중 사용자가 원하는 것들 (없으면 빈 배열),
-        "excluded_floors": ["1층", "반지하", "저층", "탑층"] 중 기피하는 층수 (없으면 빈 배열),
-        "excluded_locations": ["사용자가 싫어하거나 제외하고 싶은 지역명 (없으면 빈 배열)"],
-        "direction": "남향|동향|서향|북향|남동향 등 (없으면 빈 문자열)"
-    }},
-    "soft_filters": ["사용자가 원하는 스타일/분위기/선호도 키워드 - 정확한 태그명이 아니어도 됨 (예: 햇살좋은, 밝은, 아늑한, 조용한, 깔끔한, 넓은 등), 없으면 빈 배열"],
-    "search_strategy": "neo4j_only|keyword_only|neo4j_keyword|keyword_vector|full",
-    "use_cached_context": true 또는 false,
-    "cached_context_reason": "관련성 판단 이유 (한 줄)",
-    "condition_change_intent": "location|deal_type|style|null (사용자가 이미 설정한 조건을 변경하려는 의도가 있으면 해당 조건명, 없으면 null)",
-    "is_out_of_service_area": true 또는 false (서울 외 지역이 언급되면 true),
-    "has_negative_sentiment": true 또는 false (특정 지역에 대한 부정적 감정이 있으면 true),
-    "is_irrelevant_query": true 또는 false (부동산 검색과 관련 없는 질문이면 true)
-}}
+- 가격은 만원 단위 정수로, max_size는 평, max_distance는 역까지 도보 분으로 반환하세요.
+- 조건이 없으면 숫자는 null, 문자열은 빈 문자열, 목록은 빈 배열로 반환하세요.
+- 원룸과 투룸은 원투룸으로 분류하고 soft_filters에는 분위기와 스타일 선호를 담으세요.
+- direction은 남향, 남동향 같은 방향으로, cached_context_reason은 한 줄로 작성하세요.
 
 검색 전략 결정 규칙:
 - "neo4j_only": 위치 + 시설(치안, 편의점, 공원 등)만 있고 가격/타입 없음
@@ -659,30 +590,8 @@ def _analyze_with_openai(client, question: str, history: List[Dict] = None) -> D
 - "style": 스타일 조건 변경 요청 (예: "다른 스타일로", "조건 바꿔")
 - 변경 의도가 없으면 null"""
 
-    response = client.chat.completions.create(
-        model="gpt-4o-mini",
-        messages=[{"role": "user", "content": prompt}],
-        max_tokens=600,
-        temperature=0
-    )
-    
-    result_text = response.choices[0].message.content.strip()
-    
-    # JSON 파싱 (```json``` 블록 제거)
-    if result_text.startswith("```"):
-        result_text = result_text.split("```")[1]
-        if result_text.startswith("json"):
-            result_text = result_text[4:]
-    
-    result = json.loads(result_text)
-    
-    # 가격 정보 정규화 (만원 단위 숫자로 통일)
-    hf = result.get("hard_filters", {})
-    for key in ["max_deposit", "min_deposit", "max_rent"]:
-        if key in hf:
-            hf[key] = normalize_price(hf[key])
-            
-    return result
+    content = f"{history_text}\n현재 질문: {question}"
+    return structured_response(QueryAnalysis, prompt, content).model_dump()
 
 
 def _fallback_analysis(state: RAGState, question: str) -> None:

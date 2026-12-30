@@ -1,0 +1,86 @@
+[
+  {"id":"M001","group":"clarify","turns":[
+    ["집을 구하고 있어. 매물 좀 찾아줘.",{}],
+    ["관악구에서 찾고 있어.",{"location":"관악구"}],
+    ["월세 80만원 이하로 보여줘.",{"location":"관악구","deal_type":"월세","max_rent":80}]
+  ]},
+  {"id":"M002","group":"clarify","turns":[
+    ["월세 100만원 이하로 알아보고 있어.",{"deal_type":"월세","max_rent":100}],
+    ["지역은 마포구로 해줘.",{"location":"마포구","deal_type":"월세","max_rent":100}]
+  ]},
+  {"id":"M003","group":"clarify","turns":[
+    ["동작구에 오피스텔 구하고 싶어.",{"location":"동작구","building_type":"오피스텔"}],
+    ["월세로 보고 있어.",{"location":"동작구","building_type":"오피스텔","deal_type":"월세"}]
+  ]},
+  {"id":"M004","group":"clarify","turns":[
+    ["신림역 반경 800m 안에 매물 있어?",{"location":"신림역","station_m":800}],
+    ["월세야. 100만원까지 가능해.",{"location":"신림역","station_m":800,"deal_type":"월세","max_rent":100}]
+  ]},
+  {"id":"M005","group":"add","turns":[
+    ["강서구 월세 매물 보여줘.",{"location":"강서구","deal_type":"월세"}],
+    ["보증금은 5천만원까지 가능해.",{"location":"강서구","deal_type":"월세","max_deposit":5000}],
+    ["월세도 90만원 넘지 않게 해줘.",{"location":"강서구","deal_type":"월세","max_deposit":5000,"max_rent":90}]
+  ]},
+  {"id":"M006","group":"add","turns":[
+    ["강남구에서 월세 찾아줘.",{"location":"강남구","deal_type":"월세"}],
+    ["오피스텔만 보여줘.",{"location":"강남구","deal_type":"월세","building_type":"오피스텔"}]
+  ]},
+  {"id":"M007","group":"add","turns":[
+    ["회기역 800m 이내 월세 보여줘.",{"location":"회기역","station_m":800,"deal_type":"월세"}],
+    ["공원도 500m 안에 있어야 해.",{"location":"회기역","station_m":800,"park_m":500,"deal_type":"월세"}]
+  ]},
+  {"id":"M008","group":"change","turns":[
+    ["광진구 월세 120만원 이하 보여줘.",{"location":"광진구","deal_type":"월세","max_rent":120}],
+    ["상한을 80만원으로 바꿔줘.",{"location":"광진구","deal_type":"월세","max_rent":80}]
+  ]},
+  {"id":"M009","group":"change","turns":[
+    ["관악구 월세 70만원 이하로 찾아줘.",{"location":"관악구","deal_type":"월세","max_rent":70}],
+    ["월세 말고 전세 3억 이하로 바꿔줘.",{"location":"관악구","deal_type":"전세","max_deposit":30000}]
+  ]},
+  {"id":"M010","group":"change","turns":[
+    ["신논현역 반경 800m 월세 알려줘.",{"location":"신논현역","station_m":800,"deal_type":"월세"}],
+    ["논현역 기준으로 바꿔줘. 반경 800m 그대로.",{"location":"논현역","station_m":800,"deal_type":"월세"}]
+  ]},
+  {"id":"M011","group":"remove","turns":[
+    ["서대문구에서 채광 좋은 월세 집 찾아줘.",{"location":"서대문구","deal_type":"월세","style":["채광좋음"]}],
+    ["채광은 상관없어. 그 조건 빼줘.",{"location":"서대문구","deal_type":"월세"}]
+  ]},
+  {"id":"M012","group":"remove","turns":[
+    ["송파구 월세 130만원 이하 오피스텔 찾아줘.",{"location":"송파구","deal_type":"월세","max_rent":130,"building_type":"오피스텔"}],
+    ["건물 유형은 상관없어. 가격은 그대로 해줘.",{"location":"송파구","deal_type":"월세","max_rent":130}]
+  ]},
+  {"id":"M013","group":"remove","turns":[
+    ["성북구 월세 90만원 이하, 보증금 3000만원 이하로 찾아줘.",{"location":"성북구","deal_type":"월세","max_rent":90,"max_deposit":3000}],
+    ["보증금 제한만 없애줘.",{"location":"성북구","deal_type":"월세","max_rent":90}]
+  ]},
+  {"id":"M014","group":"reference","turns":[
+    ["영등포구 월세 120만원 이하 집 보여줘.",{"location":"영등포구","deal_type":"월세","max_rent":120}],
+    ["그중에서 조용한 집이 좋아.",{"location":"영등포구","deal_type":"월세","max_rent":120,"style":["조용함"]}],
+    ["거기에 채광도 좋으면 좋겠어.",{"location":"영등포구","deal_type":"월세","max_rent":120,"style":["조용함","채광좋음"]}]
+  ]},
+  {"id":"M015","group":"reference","turns":[
+    ["청량리역 반경 800m 안의 월세 집 보여줘.",{"location":"청량리역","deal_type":"월세","station_m":800}],
+    ["같은 조건에 공원까지 500m 이내인 곳만.",{"location":"청량리역","deal_type":"월세","station_m":800,"park_m":500}]
+  ]},
+  {"id":"M016","group":"reference","turns":[
+    ["강동구 월세 100만원까지 찾아줘.",{"location":"강동구","deal_type":"월세","max_rent":100}],
+    ["아까 그 지역에서 보증금 5000만원 이하로 좁혀줘.",{"location":"강동구","deal_type":"월세","max_rent":100,"max_deposit":5000}]
+  ]},
+  {"id":"M017","group":"relax","turns":[
+    ["마포구 월세 40만원 이하로 찾아줘.",{"location":"마포구","deal_type":"월세","max_rent":40}],
+    ["월세 100만원까지 올려도 돼.",{"location":"마포구","deal_type":"월세","max_rent":100}]
+  ]},
+  {"id":"M018","group":"relax","turns":[
+    ["논현역 100m 안에 월세가 있을까?",{"location":"논현역","deal_type":"월세","station_m":100}],
+    ["역에서 800m까지로 넓혀줘.",{"location":"논현역","deal_type":"월세","station_m":800}]
+  ]},
+  {"id":"M019","group":"mixed","turns":[
+    ["동대문구 월세로 알아봐줘.",{"location":"동대문구","deal_type":"월세"}],
+    ["보증금 2000만원까지야.",{"location":"동대문구","deal_type":"월세","max_deposit":2000}],
+    ["지역은 관악구로 바꾸고 월세는 90만원 이하로. 보증금은 그대로야.",{"location":"관악구","deal_type":"월세","max_deposit":2000,"max_rent":90}]
+  ]},
+  {"id":"M020","group":"mixed","turns":[
+    ["구로구 오피스텔 월세 120만원 이하로 찾아줘.",{"location":"구로구","building_type":"오피스텔","deal_type":"월세","max_rent":120}],
+    ["월세는 100만원까지로 낮추고 원투룸으로 바꿔줘.",{"location":"구로구","building_type":"원투룸","deal_type":"월세","max_rent":100}]
+  ]}
+]

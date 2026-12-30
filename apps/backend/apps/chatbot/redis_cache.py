@@ -1,15 +1,17 @@
 """Redis storage for chat sessions."""
+
 import json
 import os
 from functools import lru_cache
 
 import redis
 
-
 MAX_CONVERSATION_HISTORY = 5  # 최근 5개 질문만 유지
 
 
-def save_conversation_turn(session_id: str, question: str, answer: str, ttl: int = 86400):
+def save_conversation_turn(
+    session_id: str, question: str, answer: str, ttl: int = 86400
+):
     """
     대화 턴 저장 (최근 5개만 유지)
 
@@ -28,16 +30,20 @@ def save_conversation_turn(session_id: str, question: str, answer: str, ttl: int
         history = json.loads(existing) if existing else []
 
         # 새 턴 추가
-        history.append({
-            "question": question,
-            "answer": answer[:500] if answer else ""  # 답변은 500자로 제한
-        })
+        history.append(
+            {
+                "question": question,
+                "answer": answer[:500] if answer else "",  # 답변은 500자로 제한
+            }
+        )
 
         # 최근 5개만 유지
         history = history[-MAX_CONVERSATION_HISTORY:]
 
         r.setex(key, ttl, json.dumps(history, ensure_ascii=False))
-        print(f"[ConversationCache] ✓ Saved turn ({len(history)}/{MAX_CONVERSATION_HISTORY})")
+        print(
+            f"[ConversationCache] ✓ Saved turn ({len(history)}/{MAX_CONVERSATION_HISTORY})"
+        )
     except Exception as e:
         print(f"[ConversationCache] ✗ Save failed: {e}")
 
@@ -57,7 +63,7 @@ def get_conversation_history(session_id: str) -> list:
             history = json.loads(data)
             print(f"[ConversationCache] ✓ Loaded {len(history)} turns")
             return history
-        print(f"[ConversationCache] No history for session")
+        print("[ConversationCache] No history for session")
         return []
     except Exception as e:
         print(f"[ConversationCache] ✗ Load failed: {e}")
@@ -67,70 +73,34 @@ def get_conversation_history(session_id: str) -> list:
 @lru_cache(maxsize=1)
 def get_redis_client():
     url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-    return redis.from_url(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=3)
+    return redis.from_url(
+        url, decode_responses=True, socket_connect_timeout=3, socket_timeout=3
+    )
 
 
-def save_search_context(session_id: str, property_ids: list, facility_type: str = None, graph_results: list = None, ttl: int = 7200, filters=None):
-    """
-    검색 결과를 누적하여 저장 (Q1 + Q2 + Q3... 모든 데이터 누적)
+def reset_session(session_id):
+    get_redis_client().delete(
+        *(
+            f"{prefix}:{session_id}"
+            for prefix in ("conversation", "conditions", "search", "session_loc")
+        )
+    )
 
-    핵심 로직:
-    - 기존 accumulated_results에 새 데이터를 **병합** (덮어쓰기 X)
-    - 모든 시설 필드가 누적됨
-    """
-    try:
-        r = get_redis_client()
-        key = f"search:{session_id}"
 
-        # 1. 기존 데이터 로드
-        existing_data = r.get(key)
-        if existing_data:
-            existing = json.loads(existing_data)
-        else:
-            existing = {"property_ids": [], "facility_types": [], "accumulated_results": {}}
-
-        existing_accumulated = existing.get("accumulated_results", {})
-        existing_facility_types = existing.get("facility_types", [])
-
-        # 2. 새 결과를 기존에 병합 (기존 데이터 유지 + 새 필드 추가)
-        for result in (graph_results or []):
-            if not isinstance(result, dict):
-                continue
-            prop_id = str(result.get("id") or result.get("p.id") or "")
-            if not prop_id:
-                continue
-
-            if prop_id in existing_accumulated:
-                # 기존 데이터 유지, 새 값이 있으면 추가 (빈 값은 덮어쓰지 않음)
-                merged = existing_accumulated[prop_id].copy()
-                for key_name, value in result.items():
-                    # 새 값이 유효하고, 기존에 없거나 빈 값일 때만 업데이트
-                    if value and value != [] and value != 0 and value != "":
-                        existing_val = merged.get(key_name)
-                        if not existing_val or existing_val == [] or existing_val == 0:
-                            merged[key_name] = value
-                        # id, address는 항상 최신으로 유지
-                        elif key_name in ["id", "address"]:
-                            merged[key_name] = value
-                existing_accumulated[prop_id] = merged
-            else:
-                existing_accumulated[prop_id] = result.copy()
-
-        # 3. 시설 타입 누적
-        if facility_type and facility_type not in existing_facility_types:
-            existing_facility_types.append(facility_type)
-
-        # 4. 저장
-        data = {
-            "property_ids": property_ids,
-            "filters": filters,
-            "facility_types": existing_facility_types,
-            "accumulated_results": existing_accumulated
+def save_search_context(session_id, property_ids, graph_results, filters, ttl=7200):
+    snapshot = {
+        str(r["id"]): {
+            k: r[k] for k in ("id", "style_tags", "poi_details", "nearby") if k in r
         }
-        r.setex(key, ttl, json.dumps(data))
+        for r in graph_results[:3]
+    }
+    data = {
+        "property_ids": property_ids[:3],
+        "filters": filters,
+        "accumulated_results": snapshot,
+    }
+    get_redis_client().setex(f"search:{session_id}", ttl, json.dumps(data))
 
-    except Exception as e:
-        print(f"[RedisCache] ✗ Save failed: {e}")
 
 def get_search_context(session_id: str) -> dict:
     """저장된 검색 컨텍스트 조회"""
@@ -140,9 +110,11 @@ def get_search_context(session_id: str) -> dict:
         data = r.get(key)
         if data:
             context = json.loads(data)
-            print(f"[RedisCache] ✓ Loaded {len(context.get('property_ids', []))} IDs, facilities: {context.get('facility_types', [])}")
+            print(
+                f"[RedisCache] ✓ Loaded {len(context.get('property_ids', []))} IDs, facilities: {context.get('facility_types', [])}"
+            )
             return context
-        print(f"[RedisCache] No cached context for session")
+        print("[RedisCache] No cached context for session")
         return {}
     except Exception as e:
         print(f"[RedisCache] ✗ Load failed: {e}")
@@ -187,7 +159,7 @@ def get_collected_conditions(session_id: str) -> dict:
             conditions = json.loads(data)
             print(f"[ConditionsCache] ✓ Loaded conditions: {list(conditions.keys())}")
             return conditions
-        print(f"[ConditionsCache] No conditions for session")
+        print("[ConditionsCache] No conditions for session")
         return {}
     except Exception as e:
         print(f"[ConditionsCache] ✗ Load failed: {e}")
@@ -199,6 +171,6 @@ def clear_collected_conditions(session_id: str):
     try:
         r = get_redis_client()
         r.delete(f"conditions:{session_id}")
-        print(f"[ConditionsCache] ✓ Cleared conditions")
+        print("[ConditionsCache] ✓ Cleared conditions")
     except Exception as e:
         print(f"[ConditionsCache] ✗ Clear failed: {e}")

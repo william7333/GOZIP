@@ -73,7 +73,7 @@ def _vector_hits(es, hard_query, preferences):
         return []
 
 
-def keyword_candidates(es, hard_query, tags, phrases):
+def keyword_candidates(es, hard_query, tags, phrases, order=None):
     """스타일 조건은 키워드 검색에만 적용하고 벡터 후보의 범위는 제한하지 않는다."""
     styles = [
         {"match": {"search_text": {"query": word, "boost": 1.5}}} for word in phrases
@@ -94,7 +94,7 @@ def keyword_candidates(es, hard_query, tags, phrases):
             query=query,
             size=WINDOW,
             _source=FIELDS,
-            sort=[{"_score": "desc"}, {"land_num": "asc"}],
+            sort=order or [{"_score": "desc"}, {"land_num": "asc"}],
         )
         return response["hits"]["hits"]
 
@@ -120,11 +120,11 @@ def geographic_hits(es, hard_query, ordered):
     return hits[:WINDOW]
 
 
-def search(es, hard_query, tags, phrases, spatial=None):
+def search(es, hard_query, tags, phrases, spatial=None, order=None):
     preferences = list(dict.fromkeys([*tags, *phrases]))
     geo = geographic_hits(es, hard_query, spatial) if spatial else []
     keywords = (
-        keyword_candidates(es, hard_query, tags, phrases)
+        keyword_candidates(es, hard_query, tags, phrases, order)
         if preferences or not spatial
         else []
     )
@@ -147,8 +147,47 @@ def search(es, hard_query, tags, phrases, spatial=None):
         {
             **hit["_source"],
             "id": str(hit["_source"]["land_num"]),
-            "total_score": hit["_score"],
+            "total_score": hit["_score"] or 0,
             "source": source,
         }
         for hit in keywords
     ], relaxed
+
+
+def similar(es, query, source_id, spatial):
+    base = es.search(
+        index=ES_INDEX_NAME,
+        query={"term": {"land_num": source_id}},
+        size=1,
+        _source=["embedding"],
+    )["hits"]["hits"]
+    if not base or not base[0]["_source"].get("embedding"):
+        return None
+    hits = es.search(
+        index=ES_INDEX_NAME,
+        size=WINDOW,
+        _source=FIELDS,
+        knn={
+            "field": "embedding",
+            "query_vector": base[0]["_source"]["embedding"],
+            "filter": {
+                "bool": {
+                    "filter": [query],
+                    "must_not": [{"term": {"land_num": source_id}}],
+                }
+            },
+            "k": WINDOW,
+            "num_candidates": WINDOW * 3,
+        },
+    )["hits"]["hits"]
+    nearby = {str(r["id"]): r["nearby"] for r in spatial}
+    return [
+        {
+            **hit["_source"],
+            "id": str(hit["_source"]["land_num"]),
+            "nearby": nearby.get(str(hit["_source"]["land_num"]), {}),
+            "source": "similar",
+            "total_score": hit["_score"],
+        }
+        for hit in hits
+    ]

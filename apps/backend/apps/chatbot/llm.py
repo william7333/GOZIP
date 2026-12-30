@@ -15,11 +15,37 @@ class HardFilters(BaseModel):
     max_deposit: int | None
     min_deposit: int | None
     max_rent: int | None
+    min_rent: int | None
     max_size: float | None
     max_distance: int | None
-    facilities: list[Literal["subway", "convenience", "safety", "hospital", "general_hospital", "pharmacy", "park", "university"]]
-    options: list[Literal["세탁기", "에어컨", "냉장고", "인덕션", "가스레인지", "전자레인지",
-                          "건조기", "TV", "침대", "옷장", "책상", "풀옵션"]]
+    facilities: list[
+        Literal[
+            "subway",
+            "convenience",
+            "safety",
+            "hospital",
+            "general_hospital",
+            "pharmacy",
+            "park",
+            "university",
+        ]
+    ]
+    options: list[
+        Literal[
+            "세탁기",
+            "에어컨",
+            "냉장고",
+            "인덕션",
+            "가스레인지",
+            "전자레인지",
+            "건조기",
+            "TV",
+            "침대",
+            "옷장",
+            "책상",
+            "풀옵션",
+        ]
+    ]
     excluded_floors: list[Literal["1층", "반지하", "저층", "탑층"]]
     excluded_locations: list[str]
     direction: str
@@ -28,15 +54,41 @@ class HardFilters(BaseModel):
 class QueryAnalysis(BaseModel):
     hard_filters: HardFilters
     soft_filters: list[str]
-    use_cached_context: bool
-    cached_context_reason: str
-    condition_change_intent: Literal["location", "deal_type", "style"] | None
+    intent: Literal[
+        "new_search", "refine_search", "reset", "compare", "detail", "similar", "sort"
+    ]
+    references: list[int]
+    remove_fields: list[
+        Literal[
+            "location",
+            "deal_type",
+            "max_deposit",
+            "min_deposit",
+            "max_rent",
+            "min_rent",
+            "building_type",
+            "style",
+            "direction",
+            "options",
+            "excluded_floors",
+            "excluded_locations",
+            "max_size",
+            "facilities",
+            "limits",
+        ]
+    ]
+    replace_styles: bool
+    rent_delta: int | None
     is_out_of_service_area: bool
     has_negative_sentiment: bool
     is_irrelevant_query: bool
 
 
 class FollowUps(BaseModel):
+    # The model chooses among computed facts. It cannot invent amounts or attributes.
+    highlights: list[
+        Literal["cost", "area", "station", "style", "facilities", "options"]
+    ]
     questions: list[str] = Field(min_length=2, max_length=2)
 
 

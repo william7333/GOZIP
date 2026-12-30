@@ -1,6 +1,9 @@
+"""Route each message through extraction, state update, validation and retrieval."""
+
 from langgraph.graph import END, StateGraph
 
 from .nodes import (
+    dialogue,
     es_search_node,
     generate_node,
     neo4j_search_node,
@@ -10,76 +13,65 @@ from .nodes import (
 from .state import RAGState
 
 
-def create_rag_graph():
-    workflow = StateGraph(RAGState)
-    workflow.add_node("query_analyzer", query_analyzer_node.analyze)
-    workflow.add_node("interrupt_response", interrupt_response_node)
-    workflow.add_node("neo4j_search", neo4j_search_node.search)
-    workflow.add_node("es_search", es_search_node.search)
-    workflow.add_node("sql_search", sql_search_node.search)
-    workflow.add_node("generate", generate_node.generate)
-    workflow.set_entry_point("query_analyzer")
-
-    def route(state):
-        if state.get("error_type") or not state.get("conversation_complete"):
-            return "interrupt_response"
-        return (
-            "neo4j_search"
-            if state["search_strategy"] in ("geo", "geo_hybrid")
-            else "es_search"
-        )
-
-    workflow.add_conditional_edges(
-        "query_analyzer", route, ["interrupt_response", "neo4j_search", "es_search"]
+def route(state):
+    if state.get("error_type"):
+        return END
+    if state.get("pending_question"):
+        return "preview" if state.get("missing_conditions") == ["deal_type"] else END
+    if state.get("reference_ids"):
+        return "references"
+    return (
+        "spatial"
+        if neo4j_search_node.requirements(state["hard_filters"])
+        else "retrieve"
     )
-    workflow.add_edge("interrupt_response", END)
-    workflow.add_edge("neo4j_search", "es_search")
-    workflow.add_edge("es_search", "sql_search")
-    workflow.add_edge("sql_search", "generate")
-    workflow.add_edge("generate", END)
-    return workflow.compile()
 
 
-def interrupt_response_node(state: RAGState) -> RAGState:
-    """
-    멀티턴 인터럽트 응답 노드
+def references(state):
+    snapshot = state.get("accumulated_results") or {}
+    return {
+        "graph_results": [
+            snapshot.get(key, {"id": key}) for key in state["reference_ids"]
+        ]
+    }
 
-    조건이 미완성일 때 호출되어, pending_question을 answer로 설정하고 종료.
-    프론트엔드에서 이를 받아 사용자에게 추가 질문을 표시.
 
-    위치가 있으면 동일한 검색 경로로 미리보기를 제공한다.
-    """
-    # ★★★ 에러 타입이 있으면 이미 answer가 설정되어 있으므로 그대로 반환 ★★★
-    error_type = state.get("error_type")
-    if error_type:
-        print(f"\n{'=' * 60}")
-        print(f"[Interrupt] 🚫 에러 응답: {error_type}")
-        print(f"[Interrupt] 💬 메시지: {state.get('answer', '')[:100]}...")
-        print(f"{'=' * 60}\n")
-        return state
+def preview(state):
+    if neo4j_search_node.requirements(state["hard_filters"]):
+        state = {**state, **neo4j_search_node.search(state)}
+        if state.get("error_type"):
+            return {"graph_results": []}
+    return {"graph_results": es_search_node.search(state).get("graph_results", [])[:20]}
 
-    pending_question = state.get("pending_question", "")
-    missing = state.get("missing_conditions", [])
-    collected = state.get("collected_conditions", {})
-    hard_filters = state.get("hard_filters", {})
 
-    print(f"\n{'=' * 60}")
-    print("[Interrupt] ❓ 조건 수집 인터럽트")
-    print(f"[Interrupt] 📦 수집된 조건: {collected}")
-    print(f"[Interrupt] ❌ 누락 조건: {missing}")
-    print(f"{'=' * 60}\n")
-
-    # 후속 질문을 answer로 설정
-    state["answer"] = pending_question
-
-    # The preview must use the same spatial and price filters as a completed search.
-    state["graph_results"] = []
-    if collected.get("location"):
-        preview = dict(state, hard_filters=dict(hard_filters))
-        query_analyzer_node._sync_collected_to_filters(preview, collected)
-        if preview["search_strategy"] in ("geo", "geo_hybrid"):
-            preview.update(neo4j_search_node.search(preview))
-        state["graph_results"] = es_search_node.search(preview)["graph_results"][:20]
-    state["sql_results"] = []
-
-    return state
+def create_rag_graph():
+    graph = StateGraph(RAGState)
+    for name, node in (
+        ("extract", query_analyzer_node.analyze),
+        ("update", dialogue.update),
+        ("validate", dialogue.validate),
+        ("preview", preview),
+        ("references", references),
+        ("spatial", neo4j_search_node.search),
+        ("retrieve", es_search_node.search),
+        ("verify", sql_search_node.search),
+        ("plan", dialogue.plan),
+        ("respond", generate_node.generate),
+    ):
+        graph.add_node(name, node)
+    graph.set_entry_point("extract")
+    graph.add_edge("extract", "update")
+    graph.add_edge("update", "validate")
+    graph.add_conditional_edges("validate", route)
+    graph.add_edge("preview", END)
+    graph.add_conditional_edges(
+        "spatial", lambda state: "plan" if state.get("error_type") else "retrieve"
+    )
+    graph.add_edge("references", "verify")
+    graph.add_edge("retrieve", "verify")
+    graph.add_edge("verify", "plan")
+    graph.add_conditional_edges(
+        "plan", lambda state: "respond" if state.get("sql_results") else END
+    )
+    graph.add_edge("respond", END)
+    return graph.compile()

@@ -95,7 +95,7 @@ LABELS = {
     "pharmacy": "약국",
     "university": "대학교",
 }
-UNITS = re.compile(r"(\d+(?:\.\d+)?)\s*(킬로미터|km|미터|m|분)", re.IGNORECASE)
+UNITS = re.compile(r"(\d+(?:\.\d+)?)\s*(킬로미터|km|미터|m(?![²2])|분)", re.IGNORECASE)
 TARGET = re.compile(
     r"대학교|대학|공원|역|편의점|종합병원|병원|약국|지하철|치안|안전시설"
 )

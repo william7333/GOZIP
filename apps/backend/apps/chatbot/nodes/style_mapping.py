@@ -212,6 +212,10 @@ def map_style_keywords(keywords: List[str]) -> Tuple[List[str], List[str]]:
         if not keyword:
             continue
             
+        if keyword in STYLE_MAPPING.values():
+            if keyword not in mapped:
+                mapped.append(keyword)
+            continue
         found = False
         keyword_lower = keyword.lower().replace(" ", "")
         

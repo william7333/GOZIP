@@ -6,7 +6,7 @@ from openai import OpenAIError
 from apps.chatbot.llm import FollowUps, structured_response
 from apps.chatbot.state import RAGState
 
-from . import listing_facts
+from . import listing_facts, preference_evidence
 
 
 def format_distance(detail, kind="subway"):
@@ -72,9 +72,8 @@ def facts(row, item, state):
         for k, v in item.get("nearby", {}).items()
         if k != "subway"
     )
-    tags = [t for t in state["soft_filters"] if t in (item.get("style_tags") or [])]
-    if tags:
-        fields["style"] = "희망 조건과 일치하는 매물 태그 " + ", ".join(tags)
+    if item.get("evidence"):
+        fields["style"] = preference_evidence.explain(item["evidence"])
     if options:
         options.sort(key=lambda v: not any(o in v for o in h.get("options", [])))
         fields["options"] = "확인된 옵션 " + ", ".join(
@@ -84,11 +83,14 @@ def facts(row, item, state):
 
 
 def summary(state, cards, ranks):
+    overview = preference_evidence.overview(state, ranks)
+    if overview and state["intent"] not in ("detail", "compare", "similar", "sort"):
+        return overview
     if state["intent"] == "detail":
         return "직전 추천 매물의 등록 정보예요."
     if state.get("similar_id"):
         return "기존 필수 조건을 유지하고 기준 매물을 제외한 뒤 매물 설명의 유사도순으로 골랐어요."
-    lines = []
+    lines = [overview] if overview else []
     if state.get("style_filter_removed"):
         lines.append(
             "선호 조건과 일치하는 결과를 확인하지 못해 필수 조건에 맞는 매물을 보여드려요."
@@ -167,8 +169,11 @@ def generate(state: RAGState):
                 {
                     "question": state["question"],
                     "filters": state["hard_filters"],
-                    "preferences": state["soft_filters"],
-                    "listings": dict(zip(ranks, [c[0] for c in cards], strict=True)),
+                    "preferences": preference_evidence.preferences(state),
+                    "listings": {
+                        rank: {k: v for k, v in card[0].items() if k != "style"}
+                        for rank, card in zip(ranks, cards, strict=True)
+                    },
                 },
                 ensure_ascii=False,
             ),
@@ -187,7 +192,7 @@ def generate(state: RAGState):
         row = item["postgres_details"]
         fields = card[0]
         key = highlights[i] if i < len(highlights) else "cost"
-        first = key if key in fields else "cost"
+        first = "style" if "style" in fields else key if key in fields else "cost"
         lines = [
             f"**{rank}순위**",
             f"- {row['address']} · {row['building_type']}",

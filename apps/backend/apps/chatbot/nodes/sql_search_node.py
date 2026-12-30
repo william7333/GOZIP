@@ -40,18 +40,19 @@ def is_sort_followup(question):
     )
 
 
-def order_results(rows, land_nums, question):
+def order_results(rows, land_nums, question, *, prefer_price=False):
     """SQL 반환 순서에 관계없이 후보 순위를 복원하고 명시적인 가격 정렬만 적용한다."""
     ranks = {str(num): rank for rank, num in enumerate(land_nums)}
     rows.sort(key=lambda row: ranks[str(row["land_num"])])
     match = _PRICE_ORDER.search(re.sub(r"\s", "", question))
-    if not match:
-        return
+    if not match and not prefer_price:
+        return False
 
+    order = match.group() if match else ""
     descending = any(
-        word in match.group() for word in ("비싼", "높은", "고가", "내림차")
+        word in order for word in ("비싼", "높은", "고가", "내림차", "최고가")
     )
-    by_deposit = "보증금" in match.group()
+    by_deposit = "보증금" in order
 
     def price(row):
         if row["deal_type"] in ("월세", "단기임대") and not by_deposit:
@@ -59,6 +60,7 @@ def order_results(rows, land_nums, question):
         return (row["sale_price"] or row["deposit"]), row["monthly_rent"]
 
     rows.sort(key=price, reverse=descending)
+    return True
 
 
 def eligible(row, filters, details, required):
@@ -155,11 +157,33 @@ def search(state):
             "graph_results": [],
             "sql_results": [],
         }
-    order_results(
+    question = (
+        state["question"]
+        if state["intent"] not in ("compare", "detail", "similar")
+        else ""
+    )
+    priority = state.get("ranking_priority")
+    explicit = order_results(
         rows,
         items,
-        state["question"] if state["intent"] not in ("compare", "detail") else "",
+        question,
+        prefer_price=bool(
+            priority == "price" and question and not state.get("reference_ids")
+        ),
     )
+    if (
+        priority == "distance"
+        and not explicit
+        and not state.get("reference_ids")
+        and not state.get("similar_id")
+        and required
+    ):
+        rows.sort(
+            key=lambda row: sum(
+                p["dist"] for p in items[str(row["land_num"])]["nearby"].values()
+            )
+        )
+        explicit = True
     if state["intent"] == "sort" and re.search("거리|가까", state["question"]):
         rows.sort(
             key=lambda row: min(
@@ -168,6 +192,7 @@ def search(state):
             )
         )
     return {
+        "explicit_order": explicit,
         "sql_results": rows,
         "graph_results": [items[str(r["land_num"])] for r in rows],
     }

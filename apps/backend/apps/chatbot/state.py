@@ -20,6 +20,8 @@ class RAGState(TypedDict, total=False):
     soft_filters: list[str]
     unmapped_styles: list[str]
     search_strategy: str
+    ranking_priority: str
+    explicit_order: bool
 
     graph_results: list[dict]
     graph_summary: str

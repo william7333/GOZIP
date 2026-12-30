@@ -83,7 +83,9 @@ def search(state: RAGState) -> RAGState:
                 }
         else:
             order = None
-            if not (soft_filters or unmapped_styles or existing_results):
+            if state.get("ranking_priority") == "price" or not (
+                soft_filters or unmapped_styles or existing_results
+            ):
                 fields = [price, "land_num"]
                 if hard_filters.get("deal_type") in ("월세", "단기임대"):
                     fields.insert(0, "monthly_rent")
@@ -100,7 +102,13 @@ def search(state: RAGState) -> RAGState:
                     for i, field in enumerate(fields)
                 ]
             results, relaxed = soft_filter_rerank_node.search(
-                es, hard_query, soft_filters, unmapped_styles, existing_results, order
+                es,
+                hard_query,
+                soft_filters,
+                unmapped_styles,
+                existing_results,
+                order,
+                state.get("ranking_priority", "style"),
             )
         if results:
             enriched = neo4j_search_node.enrich_properties_with_stations(

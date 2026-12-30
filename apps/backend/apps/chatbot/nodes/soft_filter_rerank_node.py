@@ -5,6 +5,8 @@ import logging
 from apps.chatbot.embedding_service import embed_text
 from apps.search.es_client import ES_INDEX_NAME
 
+from .preference_evidence import terms
+
 logger = logging.getLogger(__name__)
 
 WINDOW = 50
@@ -22,7 +24,9 @@ FIELDS = [
 ]
 
 
-def reciprocal_rank_fusion(*rankings, constant=RANK_CONSTANT, weights=None):
+def reciprocal_rank_fusion(
+    *rankings, constant=RANK_CONSTANT, weights=None, limit=WINDOW
+):
     """각 목록에서 최초 순위만 반영한다. 동점은 먼저 등장한 매물이 앞선다."""
     scores = {}
     documents = {}
@@ -41,7 +45,7 @@ def reciprocal_rank_fusion(*rankings, constant=RANK_CONSTANT, weights=None):
     ordered = sorted(scores, key=scores.get, reverse=True)
     return [
         {**documents[key], "id": key, "total_score": scores[key], "source": "rrf"}
-        for key in ordered[:WINDOW]
+        for key in ordered[:limit]
     ]
 
 
@@ -120,28 +124,53 @@ def geographic_hits(es, hard_query, ordered):
     return hits[:WINDOW]
 
 
-def search(es, hard_query, tags, phrases, spatial=None, order=None):
+def description_hits(es, hard_query, styles):
+    """BM25 on the original Korean text, independently of generated metadata."""
+    clauses = []
+    for style in styles:
+        aliases = [{"match_phrase": {"description": term}} for term in terms(style)]
+        clauses.append({"dis_max": {"queries": aliases}})
+    return es.search(
+        index=ES_INDEX_NAME,
+        size=WINDOW,
+        _source=FIELDS,
+        query={
+            "bool": {
+                "filter": [hard_query],
+                "should": clauses,
+                "minimum_should_match": 1,
+            }
+        },
+        sort=[{"_score": "desc"}, {"land_num": "asc"}],
+    )["hits"]["hits"]
+
+
+def search(es, hard_query, tags, phrases, spatial=None, order=None, priority="style"):
     preferences = list(dict.fromkeys([*tags, *phrases]))
     geo = geographic_hits(es, hard_query, spatial) if spatial else []
-    keywords = (
-        keyword_candidates(es, hard_query, tags, phrases, order)
-        if preferences or not spatial
+    prices = (
+        keyword_candidates(es, hard_query, [], [], order)
+        if priority == "price" and order
         else []
     )
-    vectors = _vector_hits(es, hard_query, preferences)
-    relaxed = bool(preferences and not keywords and not vectors)
-    if spatial:
-        nearby = {item["id"]: item["nearby"] for item in spatial}
+    keywords = descriptions = vectors = []
+    if preferences:
+        keywords = keyword_candidates(es, hard_query, tags, phrases)
+        descriptions = description_hits(es, hard_query, preferences)
+        vectors = _vector_hits(es, hard_query, preferences)
+    relaxed = bool(preferences and not (keywords or descriptions or vectors))
+    if (preferences and not relaxed) or spatial:
+        # Keep the union until PostgreSQL has verified the original description.
+        weights = (1, 1.5, 1, GEO_WEIGHT if priority == "distance" else 1, 2)
         results = reciprocal_rank_fusion(
-            keywords, vectors, geo, weights=(1, 1, GEO_WEIGHT)
+            keywords, descriptions, vectors, geo, prices, weights=weights, limit=None
         )
-        for item in results:
-            item["nearby"] = nearby[item["id"]]
+        if spatial:
+            nearby = {str(item["id"]): item["nearby"] for item in spatial}
+            for item in results:
+                item["nearby"] = nearby[item["id"]]
         return results, relaxed
-    if vectors:
-        return reciprocal_rank_fusion(keywords, vectors), False
-    if relaxed:
-        keywords = keyword_candidates(es, hard_query, [], [])
+    keywords = prices or keyword_candidates(es, hard_query, [], [], order)
     source = "es_keyword_fallback" if relaxed else "es_keyword"
     return [
         {

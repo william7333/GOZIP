@@ -4,6 +4,7 @@ import re
 from copy import deepcopy
 
 from .neo4j_search_node import UNITS, requirements, set_limits
+from .preference_evidence import priority
 from .style_mapping import map_style_keywords
 
 RESET = re.compile(r"처음부터|모두 초기화|조건 초기화|다 지워")
@@ -208,13 +209,19 @@ def update(state):
     if intent not in ("detail", "compare", "sort", "similar"):
         set_limits(h, text)
     tags, words = map_style_keywords([*styles, *new_styles])
+    previous = state.get("collected_conditions") or state.get("previous_filters") or {}
+    ranking = priority(
+        text, None if fresh or reset else previous.get("ranking_priority")
+    )
     collected = {
+        "ranking_priority": ranking,
         **h,
         "filters": h,
         "style": tags + words,
         "price_info": {k: h[k] for k in PRICES if k in h},
     }
     return {
+        "ranking_priority": ranking,
         "hard_filters": h,
         "soft_filters": tags,
         "unmapped_styles": words,

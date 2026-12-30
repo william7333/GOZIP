@@ -7,6 +7,7 @@ from .nodes import (
     es_search_node,
     generate_node,
     neo4j_search_node,
+    preference_evidence,
     query_analyzer_node,
     sql_search_node,
 )
@@ -41,7 +42,11 @@ def preview(state):
         state = {**state, **neo4j_search_node.search(state)}
         if state.get("error_type"):
             return {"graph_results": []}
-    return {"graph_results": es_search_node.search(state).get("graph_results", [])[:20]}
+    state = {**state, **es_search_node.search(state)}
+    if preference_evidence.preferences(state) and state.get("graph_results"):
+        state.update(sql_search_node.search(state))
+        state.update(preference_evidence.verify(state))
+    return {"graph_results": state.get("graph_results", [])[:20]}
 
 
 def create_rag_graph():
@@ -55,6 +60,7 @@ def create_rag_graph():
         ("spatial", neo4j_search_node.search),
         ("retrieve", es_search_node.search),
         ("verify", sql_search_node.search),
+        ("evidence", preference_evidence.verify),
         ("plan", dialogue.plan),
         ("respond", generate_node.generate),
     ):
@@ -69,7 +75,8 @@ def create_rag_graph():
     )
     graph.add_edge("references", "verify")
     graph.add_edge("retrieve", "verify")
-    graph.add_edge("verify", "plan")
+    graph.add_edge("verify", "evidence")
+    graph.add_edge("evidence", "plan")
     graph.add_conditional_edges(
         "plan", lambda state: "respond" if state.get("sql_results") else END
     )

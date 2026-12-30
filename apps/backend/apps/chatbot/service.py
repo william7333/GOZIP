@@ -67,6 +67,7 @@ def _build_response(state, result, start):
             "soft_filters",
             "unmapped_styles",
             "search_strategy",
+            "ranking_priority",
         )
     }
     info = _format_filter_info(

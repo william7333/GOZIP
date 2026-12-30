@@ -84,6 +84,7 @@ def _analyze_with_openai(question: str, history: List[Dict] = None) -> Dict[str,
 - 원문에 분 단위가 없으면 max_distance는 null입니다. 거리(m)는 분으로 변환하지 마세요.
 - 주택 종류, 거래 방식, 면적, 층, 방향, 가격, 시설, 가전은 soft_filters에 중복 입력하지 마세요.
 - 역 이름 자체와 숫자 거리는 facilities나 soft_filters에 넣지 마세요.
+- 스타일이 여러 개면 각각 별도 항목으로 추출하세요. 예를 들어 깔끔하고 조용한 집은 ["깔끔함", "조용함"]입니다.
 - 조건에 없던 스타일은 추가하지 마세요. 채광이나 조용함은 스타일입니다."""
     return structured_response(
         QueryAnalysis, prompt, f"{history_text}\n현재 질문: {question}"

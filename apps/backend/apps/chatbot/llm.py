@@ -17,7 +17,7 @@ class HardFilters(BaseModel):
     max_rent: int | None
     max_size: float | None
     max_distance: int | None
-    facilities: list[Literal["subway", "convenience", "safety", "hospital", "park", "university"]]
+    facilities: list[Literal["subway", "convenience", "safety", "hospital", "general_hospital", "pharmacy", "park", "university"]]
     options: list[Literal["세탁기", "에어컨", "냉장고", "인덕션", "가스레인지", "전자레인지",
                           "건조기", "TV", "침대", "옷장", "책상", "풀옵션"]]
     excluded_floors: list[Literal["1층", "반지하", "저층", "탑층"]]
@@ -28,7 +28,6 @@ class HardFilters(BaseModel):
 class QueryAnalysis(BaseModel):
     hard_filters: HardFilters
     soft_filters: list[str]
-    search_strategy: Literal["neo4j_only", "keyword_only", "neo4j_keyword", "keyword_vector", "full"]
     use_cached_context: bool
     cached_context_reason: str
     condition_change_intent: Literal["location", "deal_type", "style"] | None

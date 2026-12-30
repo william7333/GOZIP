@@ -4,11 +4,12 @@ Query Analyzer Node - OpenAI 기반 하드/소프트 필터 분석 + 세션 위�
 사용자 질문을 분석하여:
 1. 하드 필터 추출 (위치, 가격, 건물타입, 시설 등)
 2. 소프트 필터 추출 (깨끗한, 럭셔리한 등 - 없을 수 있음)
-3. 검색 전략 결정 (neo4j | es_keyword | hybrid)
+3. 검색 전략 결정 (filters | hybrid | geo | geo_hybrid)
 4. 캐시된 대화와의 관련성 판단 → 관련 있으면 컨텍스트로 활용
 5. 세션 위치 저장/비교 (Redis) → 위치 변경 시 캐시 무효화
 6. 스타일 매핑 적용 (자연어 → 시스템 태그 변환)
 """
+from .neo4j_search_node import UNITS, requirements, set_limits
 from apps.chatbot.llm import QueryAnalysis, structured_response
 import json
 import time
@@ -101,6 +102,10 @@ def analyze_query(state: RAGState) -> RAGState:
             # 복원된 필터를 state에 설정
             state["hard_filters"] = saved_hard_filters
             state["soft_filters"] = saved_soft_filters
+            state["unmapped_styles"] = (
+                [] if pending_filter == "unmapped_style" else collected.get("saved_unmapped_styles", [])
+            )
+            _recalculate_search_strategy(state, saved_hard_filters, saved_soft_filters)
             
             # ★★★ removed_filters를 collected_conditions에도 저장 (영속성) - Requirements 2.5 ★★★
             updated_removed = list(set(removed_filters + [pending_filter]))
@@ -111,6 +116,7 @@ def analyze_query(state: RAGState) -> RAGState:
             collected.pop("pending_filter_removal", None)
             collected.pop("saved_hard_filters", None)
             collected.pop("saved_soft_filters", None)
+            collected.pop("saved_unmapped_styles", None)
             state["collected_conditions"] = collected
             
             # 재검색 트리거
@@ -172,6 +178,10 @@ def analyze_query(state: RAGState) -> RAGState:
             # 복원된 필터를 state에 설정
             state["hard_filters"] = saved_hard_filters
             state["soft_filters"] = saved_soft_filters
+            state["unmapped_styles"] = (
+                [] if requested_filter == "style" else collected.get("saved_unmapped_styles", [])
+            )
+            _recalculate_search_strategy(state, saved_hard_filters, saved_soft_filters)
             
             print(f"[QueryAnalyzer] 📋 복원된 필터: {list(saved_hard_filters.keys())}")
             
@@ -184,6 +194,7 @@ def analyze_query(state: RAGState) -> RAGState:
             collected.pop("pending_filter_removal", None)
             collected.pop("saved_hard_filters", None)
             collected.pop("saved_soft_filters", None)
+            collected.pop("saved_unmapped_styles", None)
             state["collected_conditions"] = collected
             state["conversation_complete"] = True
             state["pending_question"] = None
@@ -209,6 +220,10 @@ def analyze_query(state: RAGState) -> RAGState:
             # 복원된 필터를 state에 설정
             state["hard_filters"] = saved_hard_filters
             state["soft_filters"] = saved_soft_filters
+            state["unmapped_styles"] = (
+                [] if pending_filter == "unmapped_style" else collected.get("saved_unmapped_styles", [])
+            )
+            _recalculate_search_strategy(state, saved_hard_filters, saved_soft_filters)
             
             print(f"[QueryAnalyzer] 📋 복원된 필터: {list(saved_hard_filters.keys())}")
             
@@ -221,6 +236,7 @@ def analyze_query(state: RAGState) -> RAGState:
             collected.pop("pending_filter_removal", None)
             collected.pop("saved_hard_filters", None)
             collected.pop("saved_soft_filters", None)
+            collected.pop("saved_unmapped_styles", None)
             state["collected_conditions"] = collected
             
             # 재검색 트리거 (조건 완성 상태로)
@@ -321,7 +337,14 @@ def analyze_query(state: RAGState) -> RAGState:
         # 상태 업데이트
         state["hard_filters"] = analysis.get("hard_filters", {})
         state["soft_filters"] = analysis.get("soft_filters", [])
-        state["search_strategy"] = analysis.get("search_strategy", "hybrid")
+        filters = state["hard_filters"]
+        if "풀옵션" in (filters.get("options") or []):
+            state["soft_filters"].append("풀옵션")
+        if ("보안" in question and "safety" in (filters.get("facilities") or [])
+            and not any(key in question for key in ("주변", "치안", "귀가", "경찰", "동네"))):
+            filters["facilities"].remove("safety")
+            state["soft_filters"].append("보안좋음")
+        set_limits(filters, question)
         
         # excluded_locations 처리
         excluded_locs = state["hard_filters"].get("excluded_locations", [])
@@ -331,7 +354,8 @@ def analyze_query(state: RAGState) -> RAGState:
         
         # ★★★ 스타일 매핑 적용 (Requirements 1.1, 1.4, 8.5) ★★★
         # 자연어 스타일 표현을 시스템 태그로 변환
-        raw_soft_filters = state.get("soft_filters", [])
+        raw_soft_filters = [v for v in state.get("soft_filters", []) if not UNITS.search(v)]
+        state["soft_filters"] = raw_soft_filters
         if raw_soft_filters:
             mapped_tags, unmapped_styles = map_style_keywords(raw_soft_filters)
             state["soft_filters"] = mapped_tags
@@ -345,6 +369,10 @@ def analyze_query(state: RAGState) -> RAGState:
         cached_context_reason = analysis.get("cached_context_reason", "")
         state["use_cache"] = use_cached_context
         state["is_followup"] = use_cached_context
+        previous = state.get("previous_filters") or {}
+        if previous and use_cached_context and not collected:
+            collected = _merge_conditions({}, previous.get("hard_filters") or {},
+                (previous.get("soft_filters") or []) + (previous.get("unmapped_styles") or []))
         
         # 현재 위치 추출
         current_location = state["hard_filters"].get("location", "")
@@ -380,9 +408,13 @@ def analyze_query(state: RAGState) -> RAGState:
             # 해당 조건을 초기화하고 다시 질문
             if change_intent == "deal_type":
                 collected.pop("deal_type", None)
+                collected.pop("price_info", None)
                 state["collected_conditions"] = collected
             elif change_intent == "location":
                 collected.pop("location", None)
+                collected.pop("district", None)
+                collected.pop("limits", None)
+                collected.pop("facilities", None)
                 state["collected_conditions"] = collected
             elif change_intent == "style":
                 collected.pop("style", None)
@@ -391,7 +423,7 @@ def analyze_query(state: RAGState) -> RAGState:
         # 로그 출력
         print(f"[QueryAnalyzer] 📋 하드 필터: {json.dumps(state['hard_filters'], ensure_ascii=False)}")
         print(f"[QueryAnalyzer] 🎨 소프트 필터: {state['soft_filters']}")
-        print(f"[QueryAnalyzer] 🎯 검색 전략: {state['search_strategy']}")
+
         print(f"[QueryAnalyzer] 💾 후속 질문: {state['is_followup']}")
         
         # 가격 조건을 price_conditions에도 동기화 (기존 호환성)
@@ -400,18 +432,7 @@ def analyze_query(state: RAGState) -> RAGState:
         # =====================================================================
         # 멀티턴 조건 수집: 기존 조건과 병합 + 누락 체크
         # =====================================================================
-        merged_conditions = _merge_conditions(collected, state["hard_filters"], state["soft_filters"])
-        
-        # ★ 스타일 폴백: 스타일 질문 상태에서 OpenAI가 스타일 추출 실패 시
-        # 사용자 응답 전체를 스타일로 사용 (위치+거래유형은 있는데 스타일만 없을 때)
-        if (collected.get("location") and collected.get("deal_type") 
-            and not merged_conditions.get("style") 
-            and not state["soft_filters"]
-            and question.strip()):
-            # 사용자 응답을 스타일로 처리
-            user_style = question.strip()
-            merged_conditions["style"] = [user_style]
-            print(f"[QueryAnalyzer] 🔄 스타일 폴백: 사용자 응답 '{user_style}'를 스타일로 사용")
+        merged_conditions = _merge_conditions(collected, state["hard_filters"], state["soft_filters"] + state.get("unmapped_styles", []))
         
         state["collected_conditions"] = merged_conditions
         
@@ -437,6 +458,7 @@ def analyze_query(state: RAGState) -> RAGState:
     except Exception as e:
         print(f"[QueryAnalyzer] ❌ OpenAI 분석 실패: {type(e).__name__}, 규칙 기반 폴백 사용")
         _fallback_analysis(state, question)
+        set_limits(state["hard_filters"], question)
         
         # ★★★ 폴백에서 에러 감지 시 즉시 반환 ★★★
         if state.get("error_type") == "out_of_service_area":
@@ -453,7 +475,8 @@ def analyze_query(state: RAGState) -> RAGState:
                 return state
         
         # ★★★ 폴백에서도 스타일 매핑 적용 (Requirements 1.1, 1.4, 8.5) ★★★
-        raw_soft_filters = state.get("soft_filters", [])
+        raw_soft_filters = [v for v in state.get("soft_filters", []) if not UNITS.search(v)]
+        state["soft_filters"] = raw_soft_filters
         if raw_soft_filters:
             mapped_tags, unmapped_styles = map_style_keywords(raw_soft_filters)
             state["soft_filters"] = mapped_tags
@@ -463,7 +486,7 @@ def analyze_query(state: RAGState) -> RAGState:
             state["unmapped_styles"] = []
         
         # 폴백에서도 조건 체크
-        merged_conditions = _merge_conditions(collected, state.get("hard_filters", {}), state.get("soft_filters", []))
+        merged_conditions = _merge_conditions(collected, state.get("hard_filters", {}), state.get("soft_filters", []) + state.get("unmapped_styles", []))
         state["collected_conditions"] = merged_conditions
         missing = _check_missing_conditions(merged_conditions)
         state["missing_conditions"] = missing
@@ -571,12 +594,8 @@ def _analyze_with_openai(question: str, history: List[Dict] = None) -> Dict[str,
 - 원룸과 투룸은 원투룸으로 분류하고 soft_filters에는 분위기와 스타일 선호를 담으세요.
 - direction은 남향, 남동향 같은 방향으로, cached_context_reason은 한 줄로 작성하세요.
 
-검색 전략 결정 규칙:
-- "neo4j_only": 위치 + 시설(치안, 편의점, 공원 등)만 있고 가격/타입 없음
-- "keyword_only": 가격 + 건물타입 + 거래타입만 있고 위치/시설 없음
-- "neo4j_keyword": 위치/시설 + 가격/타입 모두 있음 (가장 일반적)
-- "keyword_vector": 가격/타입 + 소프트 필터(깨끗한, 럭셔리한 등) 있음
-- "full": 위치/시설 + 가격/타입 + 소프트 필터 모두 있음
+- 위치 이름은 역, 구, 동, 대학교 접미사까지 유지하세요. 거리나 시간은 스타일에 넣지 마세요.
+- 실내 보안은 보안좋음 스타일, 주변 치안 시설은 safety로 구분하세요.
 
 캐시 관련성 판단 규칙:
 - use_cached_context = true: 이전 대화의 후속 질문 (예: "더 싼 거", "그 중에서")
@@ -701,12 +720,10 @@ def _fallback_analysis(state: RAGState, question: str) -> None:
     if location_match and not has_negative:
         hard_filters["location"] = location_match.group(1)
     
-    # 역 패턴 추출
-    station_pattern = r"(\w+역)"
-    station_match = re.search(station_pattern, question)
-    if station_match and not hard_filters["location"] and not has_negative:
-        hard_filters["location"] = station_match.group(1).replace("역", "")
-    
+    explicit = re.search(r"(?:^|\s)([가-힣0-9]+(?:역|구|동|대학교))(?=에서|근처|주변|\s|$)", question)
+    if explicit and not has_negative:
+        hard_filters["location"] = explicit[1]
+
     # 거래 타입
     if "월세" in question:
         hard_filters["deal_type"] = "월세"
@@ -741,7 +758,8 @@ def _fallback_analysis(state: RAGState, question: str) -> None:
         "subway": ["역세권", "지하철", "역 ", "역근처"],
         "convenience": ["편의점", "편세권", "마트"],
         "safety": ["치안", "안전", "cctv", "경찰"],
-        "hospital": ["병원", "의원", "약국"],
+        "hospital": ["병원", "의원"],
+        "pharmacy": ["약국"],
         "park": ["공원", "산책", "녹지"],
         "university": ["대학", "학교", "캠퍼스"]
     }
@@ -770,39 +788,8 @@ def _fallback_analysis(state: RAGState, question: str) -> None:
         if kw in question:
             soft_filters.append(kw)
     
-    # 검색 전략 결정 (새 전략 체계)
-    has_location = bool(hard_filters["location"]) or bool(hard_filters["facilities"])
-    has_price_type = bool(hard_filters["deal_type"]) or bool(hard_filters["max_deposit"]) or bool(hard_filters["max_rent"])
-    has_soft = bool(soft_filters)
-    
-    # 위치 키워드가 행정구역("~동", "~구")인 경우 Neo4j만으로는 부족할 수 있으므로
-    # ES 키워드 검색을 함께 수행하는 전략을 선택해야 함
-    is_admin_region = False
-    if hard_filters["location"]:
-        loc = hard_filters["location"]
-        if loc.endswith("동") or loc.endswith("구") or loc.endswith("시"):
-            is_admin_region = True
-    
-    if has_location and has_price_type and has_soft:
-        search_strategy = "full"
-    elif has_location and has_price_type:
-        search_strategy = "neo4j_keyword"
-    elif has_price_type and has_soft:
-        search_strategy = "keyword_vector"
-    elif has_location:
-        # ★ 수정: 행정구역이면 neo4j_only 대신 neo4j_keyword(ES포함) 사용
-        if is_admin_region:
-             search_strategy = "neo4j_keyword"
-        else:
-             search_strategy = "neo4j_only"
-    elif has_price_type:
-        search_strategy = "keyword_only"
-    else:
-        search_strategy = "neo4j_keyword"  # 기본값
-    
     state["hard_filters"] = hard_filters
     state["soft_filters"] = soft_filters
-    state["search_strategy"] = search_strategy
 
 
 def _sync_price_conditions(state: RAGState) -> None:
@@ -824,7 +811,16 @@ def _sync_price_conditions(state: RAGState) -> None:
 # 단축 함수 (그래프 노드용)
 def analyze(state: RAGState) -> RAGState:
     """그래프 노드 진입점"""
-    return analyze_query(state)
+    previous = state.get("sort_context")
+    if previous:
+        state.update(previous)
+        state["conversation_complete"] = True
+        state["use_cache"] = True
+    else:
+        state = analyze_query(state)
+    if state.get("conversation_complete") and not state.get("error_type"):
+        _recalculate_search_strategy(state, state["hard_filters"], state.get("soft_filters"))
+    return state
 
 
 # =============================================================================
@@ -855,6 +851,11 @@ def _merge_conditions(existing: Dict, hard_filters: Dict, soft_filters: List[str
     """
     merged = existing.copy() if existing else {}
     
+    if hard_filters.get("limits"):
+        merged["limits"] = {**merged.get("limits", {}), **hard_filters["limits"]}
+    for key in ("district", "direction", "excluded_floors", "options", "excluded_locations"):
+        if hard_filters.get(key):
+            merged[key] = hard_filters[key]
     # 위치 조건 병합
     new_location = hard_filters.get("location", "")
     if new_location:
@@ -870,7 +871,7 @@ def _merge_conditions(existing: Dict, hard_filters: Dict, soft_filters: List[str
     if isinstance(existing_styles, str):
         existing_styles = [existing_styles] if existing_styles else []
     new_styles = soft_filters or []
-    combined_styles = list(set(existing_styles + new_styles))
+    combined_styles = list(dict.fromkeys(existing_styles + new_styles))
     if combined_styles:
         merged["style"] = combined_styles
     
@@ -892,7 +893,7 @@ def _merge_conditions(existing: Dict, hard_filters: Dict, soft_filters: List[str
     # 시설 병합
     if hard_filters.get("facilities"):
         existing_facilities = merged.get("facilities", [])
-        merged["facilities"] = list(set(existing_facilities + hard_filters["facilities"]))
+        merged["facilities"] = list(dict.fromkeys(existing_facilities + hard_filters["facilities"]))
     
     return merged
 
@@ -924,11 +925,6 @@ def _check_missing_conditions(conditions: Dict) -> List[str]:
     if not conditions.get("deal_type"):
         missing.append("deal_type")
     
-    # 3. 스타일 조건 체크 (Requirements 4.1)
-    # 위치와 거래유형이 있어도 스타일이 없으면 질문함
-    if not conditions.get("style"):
-        missing.append("style")
-    
     return missing
 
 
@@ -937,7 +933,7 @@ def _generate_followup_question(missing_type: str, current_conditions: Dict) -> 
     누락된 조건에 대한 자연스러운 후속 질문 생성
     
     Args:
-        missing_type: "location" | "deal_type" | "style"
+        missing_type: "location" | "deal_type"
         current_conditions: 현재까지 수집된 조건 (컨텍스트용)
     
     Returns:
@@ -970,25 +966,6 @@ def _generate_followup_question(missing_type: str, current_conditions: Dict) -> 
 • 매매
 • 단기임대
 • "보증금 1000에 월세 50 정도"
-"""
-    
-    elif missing_type == "style":
-        context_parts = []
-        if location:
-            context_parts.append(f"**{location}**")
-        if deal_type:
-            context_parts.append(f"**{deal_type}**")
-        context_str = " ".join(context_parts) + " 조건으로 " if context_parts else ""
-        
-        return f"""{context_str}원하시는 **스타일**이나 **상세 조건**이 있으신가요?
-
-선호하는 인테리어, 필요한 옵션, 혹은 주변 환경에 대해 자유롭게 말씀해 주세요. AI가 분석하여 최적의 매물을 추천해 드립니다.
-
-**입력 예시**
-• "채광이 좋고 밝은 남향 집"
-• "조용하고 보안이 좋은 안전한 곳"
-• "풀옵션에 수납공간이 넉넉한 집"
-• "주차가 편리한 신축 오피스텔"
 """
     
     # 기본 폴백
@@ -1036,8 +1013,11 @@ def _sync_collected_to_filters(state: RAGState, collected: Dict) -> None:
             hard_filters["max_rent"] = price_info["max_rent"]
             print(f"[Sync] 💵 월세 동기화: {price_info['max_rent']}")
     
+    for key in ("district", "limits", "excluded_locations"):
+        if collected.get(key):
+            hard_filters[key] = collected[key]
     # 5. 시설 동기화
-    if collected.get("facilities") and not hard_filters.get("facilities"):
+    if collected.get("facilities"):
         hard_filters["facilities"] = collected["facilities"]
         print(f"[Sync] 🏪 시설 동기화: {collected['facilities']}")
         
@@ -1070,7 +1050,7 @@ def _sync_collected_to_filters(state: RAGState, collected: Dict) -> None:
         
         # ★★★ UI 동기화 수정: collected["style"]도 업데이트하여 프론트엔드 중복 제거 ★★★
         # 프론트엔드 필터바는 collected_conditions["style"]을 사용하므로 이를 정리해줘야 함
-        new_style_list = list(set(mapped_tags + new_unmapped))
+        new_style_list = list(dict.fromkeys(mapped_tags + new_unmapped))
         collected["style"] = new_style_list
         
         print(f"[Sync] ✨ 스타일 동기화 (교체): 원본={collected_styles}, 매핑됨={mapped_tags}, 미매핑={new_unmapped}")
@@ -1080,7 +1060,7 @@ def _sync_collected_to_filters(state: RAGState, collected: Dict) -> None:
     state["soft_filters"] = soft_filters
     state["unmapped_styles"] = unmapped_styles
     
-    # ★★★ 핵심 수정: 검색 전략 재계산 ★★★
+    # 미리보기에서도 같은 경로를 사용한다.
     # 멀티턴에서 수집된 조건을 기반으로 검색 전략을 다시 결정
     _recalculate_search_strategy(state, hard_filters, soft_filters)
     
@@ -1091,46 +1071,7 @@ def _sync_collected_to_filters(state: RAGState, collected: Dict) -> None:
 
 
 def _recalculate_search_strategy(state: RAGState, hard_filters: Dict, soft_filters: List[str]) -> None:
-    """
-    동기화된 조건을 기반으로 검색 전략 재계산
-    
-    검색 전략:
-    - neo4j_only: 위치/시설만 있고 가격/타입 없음
-    - keyword_only: 가격/타입만 있고 위치/시설 없음
-    - neo4j_keyword: 위치/시설 + 가격/타입 모두 있음
-    - keyword_vector: 가격/타입 + 소프트 필터 있음
-    - full: 위치/시설 + 가격/타입 + 소프트 필터 모두 있음
-    """
-    has_location = bool(hard_filters.get("location")) or bool(hard_filters.get("facilities"))
-    has_price_type = (
-        bool(hard_filters.get("deal_type")) or 
-        bool(hard_filters.get("max_deposit")) or 
-        bool(hard_filters.get("max_rent")) or
-        bool(hard_filters.get("building_type"))
-    )
-    has_soft = bool(soft_filters)
-    
-    if has_location and has_price_type and has_soft:
-        strategy = "full"
-    elif has_location and has_price_type:
-        strategy = "neo4j_keyword"
-    elif has_price_type and has_soft:
-        strategy = "keyword_vector"
-    elif has_location:
-        strategy = "neo4j_only"
-    elif has_price_type:
-        strategy = "keyword_only"
-    else:
-        strategy = "neo4j_keyword"  # 기본값
-    
-    old_strategy = state.get("search_strategy", "")
-    if old_strategy != strategy:
-        print(f"[Sync] 🔄 검색 전략 변경: {old_strategy} → {strategy}")
-    
-    state["search_strategy"] = strategy
-
-
-
-
-
-
+    spatial = bool(requirements(hard_filters))
+    preferences = bool(soft_filters or state.get("unmapped_styles"))
+    state["search_strategy"] = ("geo_hybrid" if preferences else "geo") if spatial else (
+        "hybrid" if preferences else "filters")

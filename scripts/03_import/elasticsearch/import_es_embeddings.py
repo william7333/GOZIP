@@ -6,6 +6,7 @@ Usage:
 import os
 import sys
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import List, Dict, Generator
 
@@ -22,15 +23,20 @@ if env_path.exists():
 from elasticsearch import Elasticsearch
 from elasticsearch.helpers import bulk
 from openai import OpenAI
+from embedding_input import (
+    EMBEDDING_DIM, EMBEDDING_MODEL, METADATA, create_embedding_text, embedding_hash,
+)
 
 # 설정
 BATCH_SIZE = 100  # ES 업데이트 배치 크기
 INDEX_NAME = os.getenv("ES_INDEX_NAME", "realestate_listings")
-EMBEDDING_MODEL = "text-embedding-3-large"
-EMBEDDING_DIM = 3072
-
-# OpenAI 클라이언트
-openai_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+# 이전 모델 또는 차원의 벡터도 다시 생성한다.
+PENDING = {"bool": {"must_not": [{"bool": {"filter": [
+    {"exists": {"field": "embedding"}},
+    {"exists": {"field": "embedding_hash"}},
+    {"term": {"embedding_model": EMBEDDING_MODEL}},
+    {"term": {"embedding_dims": EMBEDDING_DIM}},
+]}}]}}
 
 
 def get_es_client() -> Elasticsearch:
@@ -49,57 +55,29 @@ def get_es_client() -> Elasticsearch:
 
 def get_total_without_embedding(es: Elasticsearch) -> int:
     """임베딩이 없는 문서 총 개수 조회"""
-    query = {
-        "bool": {
-            "must_not": {
-                "exists": {"field": "embedding"}
-            }
-        }
-    }
-    result = es.count(index=INDEX_NAME, query=query)
-    return result["count"]
+    return es.count(index=INDEX_NAME, query=PENDING)["count"]
 
 
 def get_documents_without_embedding(es: Elasticsearch, batch_size: int) -> List[Dict]:
     """임베딩이 없는 문서 조회"""
-    query = {
-        "bool": {
-            "must_not": {
-                "exists": {"field": "embedding"}
-            }
-        }
-    }
     result = es.search(
         index=INDEX_NAME,
-        query=query,
+        query=PENDING,
+        seq_no_primary_term=True,
         size=batch_size,
         _source=["search_text", "style_tags"]
     )
     return result["hits"]["hits"]
 
 
-def create_embedding_text(doc: Dict) -> str:
-    """임베딩용 텍스트 생성 (search_text + style_tags)"""
-    source = doc.get("_source", {})
-    parts = []
-    
-    if source.get("search_text"):
-        parts.append(str(source["search_text"]))
-    
-    if source.get("style_tags"):
-        tags = source["style_tags"]
-        if isinstance(tags, list):
-            parts.append(" ".join(str(tag) for tag in tags))
-        else:
-            parts.append(str(tags))
-    
-    text = " ".join(parts)
-    return text if text.strip() else "부동산 매물"
+@lru_cache(maxsize=1)
+def _client() -> OpenAI:
+    return OpenAI()
 
 
 def embed_batch_sync(texts: List[str]) -> List[List[float]]:
     """동기 배치 임베딩 생성 (OpenAI API 네이티브 배치 지원)"""
-    response = openai_client.embeddings.create(
+    response = _client().embeddings.create(
         model=EMBEDDING_MODEL, input=texts, dimensions=EMBEDDING_DIM
     )
     vectors = [item.embedding for item in sorted(response.data, key=lambda item: item.index)]
@@ -118,7 +96,15 @@ def generate_bulk_actions(
             "_op_type": "update",
             "_index": INDEX_NAME,
             "_id": doc["_id"],
-            "doc": {"embedding": embedding}
+            # 조회 뒤 변경되거나 삭제된 매물에는 이전 입력의 벡터를 쓰지 않는다.
+            "_if_seq_no": doc["_seq_no"],
+            "_if_primary_term": doc["_primary_term"],
+            "doc": {
+                "embedding": embedding,
+                "embedding_hash": embedding_hash(doc),
+                "embedding_model": EMBEDDING_MODEL,
+                "embedding_dims": EMBEDDING_DIM,
+            },
         }
 
 
@@ -159,6 +145,7 @@ def main():
         print(f"❌ 연결 실패: {e}")
         sys.exit(1)
     
+    es.indices.put_mapping(index=INDEX_NAME, properties=METADATA)
     # 총 문서 수 확인
     total_without_embedding = get_total_without_embedding(es)
     print(f"📊 임베딩 없는 문서: {total_without_embedding}개")

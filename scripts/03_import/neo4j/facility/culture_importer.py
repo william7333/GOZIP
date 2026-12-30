@@ -3,12 +3,13 @@ Culture Facility Importer
 문화시설(영화관, 미술관, 도서관 등) + 공원 데이터를 Neo4j에 임포트하고 Property와 연결합니다.
 """
 import sys
+from pathlib import Path
 import os
 import glob
+from collections import Counter
 import pandas as pd
 
-# Add scripts/data_import to path
-sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from config import Config
 from database import Database
 
@@ -184,75 +185,68 @@ class CultureImporter:
         print(f"Finished linking Culture facilities. Total links: {linked_count}")
     
     # ==================== 공원 ====================
+    def park_rows(self):
+        """관리번호가 충돌한 공원만 이름과 좌표로 구분한다."""
+        parks = {}
+        paths = sorted(glob.glob(os.path.join(self.data_dir, "park", "*.csv")))
+        if not paths:
+            raise FileNotFoundError("공원 CSV 파일이 없습니다.")
+        for path in paths:
+            try:
+                frame = pd.read_csv(path, encoding="cp949", dtype={"관리번호": str})
+            except UnicodeDecodeError:
+                frame = pd.read_csv(path, encoding="utf-8-sig", dtype={"관리번호": str})
+            for _, row in frame.dropna(subset=["위도", "경도"]).iterrows():
+                if pd.isna(row["관리번호"]) or pd.isna(row["공원명"]):
+                    raise ValueError(f"공원 관리번호 또는 공원명 누락: {path}")
+                number = row["관리번호"].strip()
+                name = str(row["공원명"]).strip()
+                lat, lon = float(row["위도"]), float(row["경도"])
+                area = row.get("공원면적", 0)
+                parks[number, name, lat, lon] = {
+                    "management_id": number, "name": name, "lat": lat, "lon": lon,
+                    "area": 0.0 if pd.isna(area) else float(area),
+                    "type": str(row["공원구분"]),
+                }
+        counts = Counter(key[0] for key in parks)
+        for (number, name, lat, lon), row in parks.items():
+            row["id"] = number if counts[number] == 1 else f"{number}:{name}:{lat}:{lon}"
+        return list(parks.values())
+
+    @staticmethod
+    def _merge_parks(tx, rows):
+        # 기존 노드의 ID만 바꾸면 연결된 매물과의 거리 관계가 보존된다.
+        collisions = [row for row in rows if row["id"] != row["management_id"]]
+        tx.run("""
+            UNWIND $rows AS row
+            MATCH (pk:Park {id: row.management_id})
+            WHERE trim(pk.name) = row.name
+              AND abs(pk.latitude - row.lat) < 0.0000001
+              AND abs(pk.longitude - row.lon) < 0.0000001
+            SET pk.id = row.id
+        """, rows=collisions).consume()
+        unresolved = tx.run("""
+            MATCH (pk:Park) WHERE pk.id IN $numbers RETURN collect(pk.id) AS ids
+        """, numbers=list({row["management_id"] for row in collisions})).single()["ids"]
+        if unresolved:
+            raise ValueError(f"기존 공원과 원본 좌표 불일치: {unresolved}")
+        tx.run("""
+            UNWIND $rows AS row
+            MERGE (pk:Park {id: row.id})
+            SET pk.management_id = row.management_id, pk.name = row.name,
+                pk.type = row.type, pk.area = row.area,
+                pk.latitude = row.lat, pk.longitude = row.lon,
+                pk.location = point({latitude: row.lat, longitude: row.lon})
+        """, rows=rows).consume()
+
     def import_park(self):
-        """공원 노드 임포트"""
-        print("Importing Park nodes...")
-        
+        rows = self.park_rows()
         with self.driver.session() as session:
-            existing = self._get_existing_count(session, "Park")
-            if existing > 0:
-                print(f"  ⏭ Parks already exist ({existing}). Skipping import.")
-                return
-        
-        park_dir = os.path.join(self.data_dir, "park")
-        files = glob.glob(os.path.join(park_dir, "*.csv"))
-        print(f"Found {len(files)} Park data files.")
-        
-        with self.driver.session() as session:
-            session.run("CREATE CONSTRAINT IF NOT EXISTS FOR (p:Park) REQUIRE p.id IS UNIQUE")
-            session.run("CREATE POINT INDEX park_location_index IF NOT EXISTS FOR (p:Park) ON (p.location)")
-            
-            query = """
-            UNWIND $batch AS row
-            MERGE (p:Park {id: row.id})
-            SET p.name = row.name,
-                p.type = row.type,
-                p.area = row.area,
-                p.latitude = row.lat,
-                p.longitude = row.lon,
-                p.location = point({latitude: row.lat, longitude: row.lon})
-            """
-            
-            for file_idx, file_path in enumerate(files, 1):
-                print(f"  [{file_idx}/{len(files)}] Processing {os.path.basename(file_path)}...")
-                try:
-                    df = pd.read_csv(file_path, encoding='cp949')
-                except UnicodeDecodeError:
-                    df = pd.read_csv(file_path, encoding='utf-8')
-                
-                df = df.dropna(subset=['위도', '경도'])
-                total_rows = len(df)
-                    
-                batch_size = 300
-                batch = []
-                processed = 0
-                
-                for _, row in df.iterrows():
-                    area_val = row.get('공원면적', 0)
-                    if pd.isna(area_val):
-                        area_val = 0
-                    
-                    batch.append({
-                        "id": str(row['관리번호']),
-                        "name": str(row['공원명']),
-                        "type": str(row['공원구분']),
-                        "area": float(area_val),
-                        "lat": float(row['위도']),
-                        "lon": float(row['경도'])
-                    })
-                    
-                    if len(batch) >= batch_size:
-                        session.run(query, batch=batch)
-                        processed += len(batch)
-                        print(f"    Park progress: {processed}/{total_rows} ({processed*100//total_rows}%)")
-                        batch = []
-                if batch:
-                    session.run(query, batch=batch)
-                    processed += len(batch)
-                    print(f"    Park progress: {processed}/{total_rows} (100%)")
-                    
-        print("Finished importing Parks.")
-    
+            session.run("CREATE CONSTRAINT IF NOT EXISTS FOR (p:Park) REQUIRE p.id IS UNIQUE").consume()
+            session.run("CREATE POINT INDEX park_location_index IF NOT EXISTS FOR (p:Park) ON (p.location)").consume()
+            session.execute_write(self._merge_parks, rows)
+        print(f"Imported {len(rows)} parks.")
+
     def link_park(self):
         """Property와 Park 간 NEAR_PARK 관계 생성 (500m 이내)"""
         print("Linking Parks (500m)...")
@@ -271,7 +265,7 @@ class CultureImporter:
             while offset < total:
                 result = session.run("""
                     MATCH (p:Property)
-                    WITH p SKIP $offset LIMIT $limit
+                    WITH p ORDER BY p.id SKIP $offset LIMIT $limit
                     MATCH (pk:Park)
                     WHERE point.distance(pk.location, p.location) < 500
                     MERGE (p)-[r:NEAR_PARK]->(pk)

@@ -1,5 +1,4 @@
-"""Redis storage for chat sessions and location searches."""
-import hashlib
+"""Redis storage for chat sessions."""
 import json
 import os
 from functools import lru_cache
@@ -71,7 +70,7 @@ def get_redis_client():
     return redis.from_url(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=3)
 
 
-def save_search_context(session_id: str, property_ids: list, facility_type: str = None, graph_results: list = None, ttl: int = 7200):
+def save_search_context(session_id: str, property_ids: list, facility_type: str = None, graph_results: list = None, ttl: int = 7200, filters=None):
     """
     검색 결과를 누적하여 저장 (Q1 + Q2 + Q3... 모든 데이터 누적)
 
@@ -124,6 +123,7 @@ def save_search_context(session_id: str, property_ids: list, facility_type: str 
         # 4. 저장
         data = {
             "property_ids": property_ids,
+            "filters": filters,
             "facility_types": existing_facility_types,
             "accumulated_results": existing_accumulated
         }
@@ -148,82 +148,6 @@ def get_search_context(session_id: str) -> dict:
         print(f"[RedisCache] ✗ Load failed: {e}")
         return {}
 
-
-def normalize_location(location: str) -> str:
-    """위치명 정규화 (역, 대, 학교 등 접미사 제거)"""
-    if not location:
-        return ""
-    # 접미사 제거
-    normalized = location.replace("역", "").replace("대학교", "").replace("학교", "")
-    return normalized.strip().lower()
-
-def get_location_cache_key(location: str, facility_type: str = "default") -> str:
-    """위치+시설 기반 캐시 키 생성"""
-    normalized = normalize_location(location)
-    key_str = f"{normalized}:{facility_type}"
-    hash_suffix = hashlib.md5(key_str.encode()).hexdigest()[:8]
-    return f"neo4j:loc:{hash_suffix}"
-
-def save_location_cache(location: str, facility_type: str, results: list, ttl: int = 86400):
-    """
-    위치 기반 Neo4j 검색 결과 캐싱
-
-    Args:
-        location: 위치명 (예: "홍대입구", "강남")
-        facility_type: 시설 타입 (예: "convenience", "safety")
-        results: Neo4j 검색 결과 리스트
-        ttl: 캐시 유지 시간 (기본 24시간)
-    """
-    if not location or not results:
-        return
-
-    try:
-        r = get_redis_client()
-        key = get_location_cache_key(location, facility_type)
-
-        # 결과를 JSON으로 직렬화
-        data = {
-            "location": location,
-            "facility_type": facility_type,
-            "results": results,
-            "count": len(results)
-        }
-        r.setex(key, ttl, json.dumps(data, default=str))
-
-        print(f"[LocationCache] ✓ Saved {len(results)} results for '{location}:{facility_type}' (TTL: {ttl//3600}h)")
-    except Exception as e:
-        print(f"[LocationCache] ✗ Save failed: {e}")
-
-def get_location_cache(location: str, facility_type: str = "default") -> list | None:
-    """
-    위치 기반 Neo4j 검색 결과 조회
-
-    Args:
-        location: 위치명
-        facility_type: 시설 타입
-
-    Returns:
-        캐시된 결과 리스트 (없으면 None)
-    """
-    if not location:
-        return None
-
-    try:
-        r = get_redis_client()
-        key = get_location_cache_key(location, facility_type)
-
-        data = r.get(key)
-        if data:
-            cached = json.loads(data)
-            results = cached.get("results", [])
-            print(f"[LocationCache] ✓ Cache HIT for '{location}:{facility_type}' ({len(results)} results)")
-            return results
-
-        print(f"[LocationCache] Cache MISS for '{location}:{facility_type}'")
-        return None
-    except Exception as e:
-        print(f"[LocationCache] ✗ Load failed: {e}")
-        return None
 
 def save_collected_conditions(session_id: str, conditions: dict, ttl: int = 3600):
     """

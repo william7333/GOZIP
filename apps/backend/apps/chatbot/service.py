@@ -20,10 +20,13 @@ def get_graph():
 
 
 def _load_state(question, session_id):
+    from .nodes.sql_search_node import is_sort_followup
     context = get_search_context(session_id)
     return {
         "question": question,
         "session_id": session_id,
+        "previous_filters": context.get("filters"),
+        "sort_context": context.get("filters") if is_sort_followup(question) else None,
         "cached_property_ids": context.get("property_ids", []),
         "accumulated_results": context.get("accumulated_results", {}),
         "collected_conditions": get_collected_conditions(session_id),
@@ -41,7 +44,6 @@ async def ask(question, session_id):
 def _build_response(state, result, start):
     question = state["question"]
     session_id = state["session_id"]
-    cached_ids = state["cached_property_ids"]
     error_type = result.get("error_type")
     if error_type == "out_of_service_area":
         # 서울 외 지역 에러
@@ -142,16 +144,13 @@ def _build_response(state, result, start):
         # 시설 타입 감지
         facility_type = detect_facility_type(question)
 
-        # 후속 질문이면 cache_filter에서 AND 필터링된 ID 사용
-        filtered_ids = result.get("cached_property_ids", [])
-        if filtered_ids:
-            ids_to_save = filtered_ids[:20]  # cache_filter에서 AND 필터링된 결과
-        elif cached_ids:
-            ids_to_save = new_ids[:20] if new_ids else cached_ids[:20]
-        else:
-            ids_to_save = new_ids[:20]  # 첫 검색
-
-        save_search_context(session_id, ids_to_save, facility_type, graph_results[:20])
+        filters = {
+            "hard_filters": hard_filters,
+            "soft_filters": soft_filters,
+            "unmapped_styles": result.get("unmapped_styles", []),
+            "search_strategy": search_strategy,
+        }
+        save_search_context(session_id, new_ids[:20], facility_type, graph_results[:20], filters=filters)
         logger.info("Saved to cumulative cache", extra={"facility_type": facility_type})
 
     # 7. 대화 턴 저장 (최근 5개 유지)
@@ -241,7 +240,7 @@ def _format_filter_info(collected: dict = None, hard_filters: dict = None,
                 "style": ["풀옵션", "채광좋음"],
                 ...
             },
-            "search_strategy": "neo4j_keyword"
+            "search_strategy": "거리·조건"
         }
     """
     collected = collected or {}
@@ -325,11 +324,10 @@ def _format_filter_info(collected: dict = None, hard_filters: dict = None,
 
     # 검색 전략 (개발자용)
     strategy_names = {
-        "neo4j_only": "위치 기반",
-        "keyword_only": "조건 기반",
-        "neo4j_keyword": "위치+조건",
-        "keyword_vector": "조건+스타일",
-        "full": "복합 검색"
+        "filters": "조건 검색",
+        "hybrid": "키워드·벡터",
+        "geo": "거리·조건",
+        "geo_hybrid": "거리·키워드·벡터",
     }
 
     return {

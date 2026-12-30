@@ -1,0 +1,66 @@
+<!doctype html><html lang="ko"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GOZIP · 검색과 응답 평가</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f9;color:#142339;font:15px/1.65 system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:36px 20px}header{background:#112c41;color:white;padding:26px 30px;border-radius:16px}
+header small{color:#66dfcd;letter-spacing:.16em;font-weight:700}h1,h2,p{margin:6px 0}h1{font-size:clamp(23px,4vw,33px)}
+h2{font-size:19px}section{background:white;border:1px solid #e1e7ed;border-radius:14px;margin-top:18px;padding:22px;overflow:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{border-bottom:1px solid #e5eaf0;padding:11px;text-align:right;font-size:14px}
+td:first-child,th:first-child{text-align:left}th{font-size:13px;color:#51647a}p.note{color:#57697b;font-size:14px;margin:9px 0}
+select,input{max-width:100%;padding:8px 12px;border:1px solid #c6d2e0;color:inherit;background:#fff;border-radius:8px;font:inherit}
+label{display:inline-block;margin:7px 18px 7px 0}
+.hit{color:#006c5f;font-weight:700}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:18px}
+.stats div{background:#e8f4f3;padding:14px;border-radius:12px;color:#236666}.stats strong{display:block;font-size:24px;line-height:1.4;color:#103d41}
+details{border-bottom:1px solid #e4ebf2;padding:12px 0}summary{cursor:pointer}summary span{color:#60708a;margin-right:10px}
+.bar{background:linear-gradient(90deg,#cdf1e7 var(--v),transparent 0)}#rows{max-height:480px;overflow:auto}
+</style>
+<main>
+<header><small>GOZIP　 /　 SEARCH EVALUATION</small><h1>검색과 챗봇 응답 평가</h1>
+<p>전체 200개 사례 중 190개는 매물 추천, 10개는 서비스 범위 판별에 사용했습니다.</p></header>
+<div class="stats" id="stats"></div>
+<section><h2>검색 방식별 성능</h2>
+<label>비교 대상 <select id="group"></select></label><label>강조할 지표 <select id="metric"></select></label>
+<p class="note">처음 네 방식에는 정답 조건을 제공합니다. 챗봇은 실제 질문 분석과 응답 분기를 포함하며, 추천을 보류한 사례의 순위 점수는 0입니다.</p>
+<table id="scores"></table>
+<p class="note">필수 충족률은 반환된 상위 3건 중 필수 조건에 맞는 비율입니다. 관련성은 원문과 위치 정보를 사용한 규칙 기반 판정으로, 사람이 매긴 점수와 다를 수 있습니다.</p></section>
+<section><h2>RAGAS · 추천 답변에 한정</h2><div class="stats" id="ragas"></div>
+<p class="note">검색 문맥은 상위 매물의 DB 정보입니다. 기준 답변도 선택된 매물의 구조화된 정보로 작성했으므로 사실 전달을 점검하는 지표입니다. 추천 매물의 적합성은 위 검색 지표에서 확인하세요.</p></section>
+<section><h2>질문별 결과</h2><label>질문 검색 <input type="search" id="term" placeholder="질문 번호 또는 키워드"></label>
+<label>응답 <select id="status"></select></label><span id="count"></span>
+<p class="note">위에서 고른 비교 대상을 적용합니다. 질문을 펼치면 방식별 상위 3건의 매물번호와 nDCG@3을 볼 수 있습니다.</p>
+<div id="rows"></div></section>
+</main>
+<script>
+const [data,qs,groups]=/*PAYLOAD*/;
+const $=id=>document.getElementById(id), f=n=>n==null?'—':n.toFixed(3);
+const methods={keyword:'키워드',vector:'벡터',rrf:'RRF',neo_rrf:'RRF + Neo4j','end-to-end':'챗봇'};
+const labels={recommend:'매물 추천',empty:'결과 없음',clarify:'추가 질문',out_of_service_area:'지역 제한',irrelevant_query:'주제 제한'};
+const metrics=['nDCG@3','nDCG@10','P@3','P@10','R@3','R@10','MRR@50','hard@3'];
+const card=(a,b)=>'<div>'+a+'<strong>'+b+'</strong></div>';
+$('stats').innerHTML=card('추천 답변',data.status.all.recommend+' / 190')+card('범위 판별 정답',data.reject_correct+' / 10')+(data.replay?card('평가 방식','저장값 재생'):card('추정 P95 시간',(data.p95_ms/1000).toFixed(2)+'초'))+card('평가 API 추산','$'+Object.values(data.costs_usd).reduce((a,b)=>a+b,0).toFixed(3));
+$('ragas').innerHTML=Object.entries(data.ragas).map(([k,r])=>card(k,f(r.mean))+'').join('');
+if(data.replay){
+ $('ragas').closest('section').hidden=true;
+ document.querySelector('header p').textContent+=' 저장한 분석과 벡터를 재사용했습니다. 후속 질문 생성과 RAGAS 채점은 생략했습니다.';
+}
+function options(id,entries){for(const [k,v] of entries)$(id).add(new Option(v,k))}
+options('group',Object.entries(groups));options('metric',metrics.map(m=>[m,m]));options('status',[['','모든 응답'],...Object.entries(labels)]);
+function render(){
+ const g=$('group').value,m=$('metric').value,q=$('term').value.trim().toLowerCase(),s=$('status').value;
+ const list=qs.filter(x=>(g==='all'||x.group===g||(!x.reject&&x.split===g))&&(!s||x.status===s)&&[x.id,x.question,x.previous||''].join(' ').toLowerCase().includes(q));
+ $('count').textContent=list.length+'건';
+ $('scores').innerHTML=g==='reject'?'범위 판별은 추천 순위 평가에서 제외합니다.':'<tr><th>방식</th><th>사례 수</th>'+metrics.map(k=>'<th>'+(k==='hard@3'?'필수 충족률':k)+'</th>').join('')+'</tr>'+Object.entries(methods).map(([key,name])=>{
+ const r=data.retrieval[key][g];return '<tr><td>'+name+'</td><td>'+r.count+'</td>'+metrics.map(k=>'<td '+(m===k?'class="bar hit" style="--v:'+100*r[k]+'%"':'')+'>'+f(r[k])+'</td>').join('')+'</tr>'}).join('');
+ $('rows').replaceChildren();
+ for(const x of list){
+ const d=document.createElement('details'),t=document.createElement('summary');
+ t.textContent=x.id+' · '+groups[x.group]+' · '+labels[x.status]+'  |  '+x.question;d.append(t);
+ if(x.previous){const p=document.createElement('p');p.textContent='이전 질문　'+x.previous;d.append(p)}
+ const a=document.createElement('table');
+ for(const [key,row] of Object.entries(x.top)){const tr=a.insertRow();for(const value of [methods[key],row.ids.join(' · ')||'—',f(row.score)])tr.insertCell().textContent=value}
+ d.append(a);$('rows').append(d)
+ }
+}
+document.querySelectorAll('input,select').forEach(x=>x.oninput=render);render();
+</script></html>

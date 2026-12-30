@@ -14,9 +14,6 @@ class PetScoreImporter:
         print("Calculating Pet Temperature for all properties...")
         
         with self.driver.session() as session:
-            # 기존 점수 삭제
-            session.run("MATCH (p:Property)-[r:HAS_TEMPERATURE]->(m:Metric {name: 'Pet'}) DELETE r")
-            
             # IN TRANSACTIONS로 배치 처리 (관계 기반이라 훨씬 빠름)
             print("  Using NEAR_* relationships for fast calculation...")
             session.run("""

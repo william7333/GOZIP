@@ -229,17 +229,17 @@
 
 - **Elasticsearch 8.17**
   - **하이브리드 검색**: 키워드 + k-NN 벡터 검색 결합
-  - **텍스트 재정렬**: Neo4j 후보를 텍스트 기반 재정렬
+  - **텍스트 재정렬**: 공간·가격 필터를 통과한 후보의 순위 통합
   - **한글 분석**: Nori Analyzer (형태소 분석)
   - **벡터 검색**: text-embedding-3-large (3072차원)
-  - **점수 조합**: Neo4j 60% + ES 40%
+  - **점수 조합**: Weighted RRF, 거리 2 · 키워드 1 · 벡터 1
 
 ### AI/ML
 
 - **LLM**: OpenAI Responses API (기본 모델 `gpt-6-luna`)
 - **Framework**: LangGraph
 - **ML Libraries**: scikit-learn, LightGBM, XGBoost, SHAP
-- **Embeddings**: OpenAI text-embedding-ada-002
+- **Embeddings**: OpenAI text-embedding-3-large
 
 ### Infrastructure
 
@@ -306,7 +306,7 @@ flowchart TB
 ```
 사용자 → Frontend → Backend → Neo4j/Elasticsearch
                               ↓
-              하이브리드 검색 (Neo4j 60% + ES 40%)
+              하이브리드 검색 (Weighted RRF, 거리 2 · 키워드 1 · 벡터 1)
                               ↓
               Backend → Frontend → 사용자
 ```
@@ -319,7 +319,7 @@ flowchart TB
    ├── 2. 조건에 따라 Neo4j, Elasticsearch 검색
    ├── 3. soft_filter_rerank_node (재정렬 및 랭킹)
    ├── 4. sql_search_node (상세 정보 조회)
-   └── 5. generate_node (LLM 응답 생성)
+   └── 5. generate_node (추천 근거 표시 및 후속 질문 생성)
 → Frontend → 사용자
 ```
 
@@ -494,14 +494,11 @@ Zscore_조정 = Zscore + 대표자구분_가중치
 ```mermaid
 flowchart LR
     A[사용자 질문] --> B[query_analyzer]
-    B --> C[neo4j_search]
-    B --> D[es_keyword_search]
-    B --> I[추가 질문 또는 안내]
+    B -->|거리 조건| C[neo4j_search]
+    B -->|일반 조건| D[es_search]
+    B -->|조건 누락 또는 범위 밖| I[interrupt_response]
     C --> D
-    C --> F
-    D --> F
-    D --> E[soft_filter_rerank]
-    E --> F[sql_search]
+    D --> F[sql_search]
     F --> G[generate]
     G --> H[응답]
 ```
@@ -513,10 +510,10 @@ flowchart LR
 | query_analyzer_node | apps/backend/apps/chatbot/nodes/query_analyzer_node.py | 사용자 질문 분류 및 의도/엔티티 추출 |
 | neo4j_search_node | apps/backend/apps/chatbot/nodes/neo4j_search_node.py | Neo4j 기반 관계·거리 검색 (후보 탐색) |
 | sql_search_node | apps/backend/apps/chatbot/nodes/sql_search_node.py | PostgreSQL에서 매물 상세 조회 |
-| es_search_node | apps/backend/apps/chatbot/nodes/es_search_node.py | 추가 질문 단계의 매물 후보 필터링 |
-| soft_filter_rerank_node | apps/backend/apps/chatbot/nodes/soft_filter_rerank_node.py | 벡터 유사도 기반 재정렬 |
-| generate_node | apps/backend/apps/chatbot/nodes/generate_node.py | LLM 호출 및 응답 생성·포맷팅 (최종 출력) |
-| style_mapping | apps/backend/apps/chatbot/nodes/style_mapping.py | 응답 스타일/포맷 매핑 (선택적 후처리) |
+| es_search_node | apps/backend/apps/chatbot/nodes/es_search_node.py | 공통 필터 적용과 검색 순위 통합 |
+| soft_filter_rerank_node | apps/backend/apps/chatbot/nodes/soft_filter_rerank_node.py | 거리·키워드·벡터 순위를 Weighted RRF로 통합 |
+| generate_node | apps/backend/apps/chatbot/nodes/generate_node.py | 매물 정보와 추천 근거 표시, LLM으로 후속 질문 생성 |
+| style_mapping | apps/backend/apps/chatbot/nodes/style_mapping.py | 자연어 선호 조건을 매물 태그로 변환 |
 
 ### 주요 기능
 

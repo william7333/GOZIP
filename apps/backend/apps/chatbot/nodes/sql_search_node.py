@@ -209,6 +209,71 @@ def _parse_korean_number(num_str: str) -> int:
     return uk * 10000 + man
 
 
+_PRICE_ORDER = re.compile(
+    r"(?:(?:가격|월세|보증금|매매가|전세가)(?:이|가)?)?"
+    r"(?:(?:가장|제일)(?:저렴한?|싼|비싼|저가|고가|낮은가격|높은가격)"
+    r"|(?:저렴한?|싼|저가|낮은가격|비싼|고가|높은가격)(?:순|것부터|곳부터|매물부터)"
+    r"|최저가|최고가)"
+    r"|(?:가격|월세|보증금|매매가|전세가)(?:이|가)?(?:낮은순|높은순|오름차순|내림차순|순)"
+)
+
+
+def is_sort_followup(question):
+    """새 검색 조건 없이 직전 결과의 가격 정렬만 요청했는지 확인한다."""
+    text = re.sub(r"[\s,.!?]", "", question)
+    match = _PRICE_ORDER.search(text)
+    if not match:
+        return False
+    prefix = text[:match.start()]
+    suffix = text[match.end():]
+    return prefix in ("", "같은조건에서", "같은조건으로", "그중", "그중에서", "이중에서", "그대로") and bool(
+        re.fullmatch(r"(?:순)?(?:으로)?(?:매물|집|것)?(?:을|부터)?"
+                     r"(?:정렬해줘|보여줘|추천해줘|알려줘|찾아줘|보여주세요)?", suffix)
+    )
+
+
+def order_results(rows, land_nums, question):
+    """SQL 반환 순서에 관계없이 후보 순위를 복원하고 명시적인 가격 정렬만 적용한다."""
+    ranks = {str(num): rank for rank, num in enumerate(land_nums)}
+    rows.sort(key=lambda row: ranks[str(row["land_num"])])
+    match = _PRICE_ORDER.search(re.sub(r"\s", "", question))
+    if not match:
+        return
+
+    descending = any(word in match.group() for word in ("비싼", "높은", "고가", "내림차"))
+    by_deposit = "보증금" in match.group()
+
+    def price(row):
+        if row["parsed_trade_type"] in ("월세", "단기임대") and not by_deposit:
+            return row["parsed_rent"], row["parsed_deposit"]
+        return row["parsed_deposit"], row["parsed_rent"]
+
+    rows.sort(key=price, reverse=descending)
+
+
+def eligible(row, filters, details, required):
+    from .neo4j_search_node import administrative_area, matches
+    location = administrative_area(filters)
+    address = (row.get("address") or "").split()
+    if location and not set(location.split()).issubset(address):
+        return False
+    if any(area in address for area in filters.get("excluded_locations") or []):
+        return False
+    for field in ("deal_type","building_type"):
+        if filters.get(field) and filters[field] != row.get(field):
+            return False
+    for key,column in (("max_rent","monthly_rent"), ("max_deposit","deposit"),("min_deposit","deposit")):
+        bound = filters.get(key)
+        if bound is None:
+            continue
+        value = row.get(column)
+        if value is None or (column=="monthly_rent" and value<=0):
+            return False
+        if (value < bound if key.startswith("min") else value > bound):
+            return False
+    return matches(details, required)
+
+
 def search(state: RAGState) -> RAGState:
     """
     Neo4j 검색 결과에서 매물 ID를 추출하여
@@ -323,7 +388,13 @@ def search(state: RAGState) -> RAGState:
         # 단기임대 제외 여부 확인 (사용자가 명시적으로 언급하지 않은 경우)
         include_short_term = price_conditions.get('include_short_term', True) if price_conditions else True
         
+        from .neo4j_search_node import requirements
+        filters = state.get("hard_filters") or {}
+        required = requirements(filters)
+        evidence = {str(r["id"]): r.get("nearby",{}) for r in graph_results if isinstance(r,dict) and "id" in r}
         for row_dict in rows:
+            if not eligible(row_dict,filters,evidence.get(str(row_dict["land_num"]),{}),required):
+                continue
             for field in ("trade_info", "listing_info"):
                 if isinstance(row_dict[field], str):
                     row_dict[field] = json.loads(row_dict[field])
@@ -424,31 +495,7 @@ def search(state: RAGState) -> RAGState:
             
             filtered_results.append(row_dict)
         
-        # 조건에 따른 정렬 로직
-        if price_conditions:
-            has_rent_condition = 'rent_max' in price_conditions or 'rent_min' in price_conditions
-            has_deposit_condition = 'deposit_max' in price_conditions or 'deposit_min' in price_conditions
-            has_jeonse_condition = 'jeonse_max' in price_conditions or 'jeonse_min' in price_conditions
-            has_sale_condition = 'sale_max' in price_conditions or 'sale_min' in price_conditions
-            
-            if has_rent_condition:
-                # 월세 조건이 있으면 월세(오른쪽 금액) 기준 오름차순 정렬
-                print(f"[SQL Filter] 💰 Sorting by monthly RENT (ascending)...")
-                filtered_results.sort(key=lambda x: (x.get('parsed_rent', float('inf')), x.get('parsed_deposit', float('inf'))))
-            elif has_sale_condition or trade_type_filter == '매매':
-                # 매매 조건이 있거나 매매 필터 시 매매가(deposit) 기준 오름차순 정렬
-                print(f"[SQL Filter] 💰 Sorting by SALE price (ascending)...")
-                filtered_results.sort(key=lambda x: (x.get('parsed_deposit', float('inf')),))
-            elif has_deposit_condition or has_jeonse_condition:
-                # 보증금/전세 조건이 있으면 보증금(왼쪽 금액) 기준 오름차순 정렬  
-                print(f"[SQL Filter] 💰 Sorting by DEPOSIT price (ascending)...")
-                filtered_results.sort(key=lambda x: (x.get('parsed_deposit', float('inf')), x.get('parsed_rent', float('inf'))))
-        else:
-            # 가격 조건 없으면 기존 Neo4j 순서 유지
-            land_nums_order = {str(num): i for i, num in enumerate(land_nums)}
-            filtered_results.sort(key=lambda x: land_nums_order.get(str(x.get('land_num')), 999))
-        
-        
+        order_results(filtered_results, land_nums, question)
         state["sql_results"] = filtered_results
         elapsed = int((time.time() - start_time) * 1000)
         if price_conditions:

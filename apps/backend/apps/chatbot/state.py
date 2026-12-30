@@ -5,6 +5,7 @@ class RAGState(TypedDict):
     session_id: Optional[str]  # 세션 ID
     
     # 캐시 관련 (후속 질문 필터링)
+    sort_context: Optional[Dict[str, Any]]
     cached_property_ids: Optional[List[str]]  # Q1에서 저장된 매물 ID
     use_cache: Optional[bool]  # 캐시 사용 여부
     price_conditions: Optional[Dict[str, int]]  # 가격 조건: deposit_max, rent_max 등
@@ -21,9 +22,9 @@ class RAGState(TypedDict):
     soft_filters: Optional[List[str]]  # 감성 선호 (깨끗한, 럭셔리한 등) - 없을 수 있음
     # 예: ["깨끗한", "럭셔리한", "가성비좋은", "조용한"]
     
-    search_strategy: Optional[str]  # "neo4j" | "es_keyword" | "hybrid"
-    # neo4j: 위치+시설 기반, es_keyword: 가격+타입 기반, hybrid: 복합
-    
+    previous_filters: Optional[Dict[str, Any]]
+    search_strategy: Optional[str]  # filters, hybrid, geo, geo_hybrid
+
     # 기존 필드
     query_type: Optional[str]
     sql_results: Optional[List]
@@ -39,7 +40,7 @@ class RAGState(TypedDict):
     # 멀티턴 대화 상태 (조건 수집 인터럽트)
     # =====================================================================
     pending_question: Optional[str]  # 사용자에게 보낼 추가 질문
-    missing_conditions: Optional[List[str]]  # 누락된 조건 ["location", "deal_type", "style"]
+    missing_conditions: Optional[List[str]]  # 누락된 조건 ["location", "deal_type"]
     collected_conditions: Optional[Dict[str, Any]]  # 지금까지 수집된 조건
     conversation_complete: Optional[bool]  # 모든 조건 수집 완료 여부
 

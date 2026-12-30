@@ -3,6 +3,7 @@ import json
 import psycopg2
 from psycopg2.extras import Json
 from config import Config
+from building_types import FILE_TYPE_MAPPING, resolve_building_type
 
 class PostgresImporter:
     """
@@ -17,19 +18,6 @@ class PostgresImporter:
     - 파일: 00_통합_빌라주택.json, 00_통합_아파트.json, 00_통합_오피스텔.json, 00_통합_원투룸.json
     - 내용: 크롤링한 매물의 전체 정보
     """
-    
-    # 파일명과 building_type 매핑 (RDB/land의 JSON 파일 사용)
-    FILE_TYPE_MAPPING = {
-        "00_통합_빌라주택.json": "빌라주택",
-        "00_통합_아파트.json": "아파트",
-        "00_통합_오피스텔.json": "오피스텔",
-        "00_통합_원투룸.json": "원투룸",
-        "01_통합_빌라주택.json": "빌라주택",
-        "01_통합_아파트.json": "아파트",
-        "01_통합_오피스텔.json": "오피스텔",
-        "01_통합_원투룸.json": "원투룸",
-
-    }
     
     def __init__(self):
         self.conn = psycopg2.connect(
@@ -254,7 +242,7 @@ class PostgresImporter:
     def import_properties(self):
         self._create_land_table()
         data_dir = "/app/data" if os.path.isdir("/app/data") else os.path.join(Config.BASE_DIR, "data")
-        self._process_json_files(os.path.join(data_dir, "RDB", "land"), self.FILE_TYPE_MAPPING)
+        self._process_json_files(os.path.join(data_dir, "RDB", "land"), FILE_TYPE_MAPPING)
         self._process_json_files(os.path.join(data_dir, "zigbangland"))
 
     def _extract_deal_type(self, trade_info):
@@ -359,18 +347,7 @@ class PostgresImporter:
         if not land_num:
             return None
 
-        # 직방 데이터인 경우 (building_type이 None), JSON에서 건물형태 읽어서 매핑
-        if building_type is None:
-            listing_info = item.get("매물_정보", {})
-            zigbang_building_type = listing_info.get("건물형태", "")
-            
-            # "원룸" -> "원투룸", 나머지 -> "기타"
-            if zigbang_building_type == "원룸":
-                building_type = "원투룸"
-            elif zigbang_building_type == "오피스텔":
-                building_type = "오피스텔"
-            else:
-                building_type = "기타"
+        building_type = resolve_building_type(item, building_type)
 
         address = item.get("주소_정보", {}).get("전체주소", "") if item.get("주소_정보") else None
         trade_info_raw = item.get("거래_정보", {})

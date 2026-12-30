@@ -36,6 +36,10 @@
 
 [Neo4j 적재기](../scripts/03_import/neo4j/property/property_importer.py)가 PostgreSQL에서 매물번호를 읽으므로 PostgreSQL부터 적재한다.
 
+PostgreSQL과 Elasticsearch는 [공통 건물 유형 규칙](../scripts/03_import/building_types.py)을 사용한다. 피터팬은 파일명, 직방은 매물별 `매물_정보.건물형태`로 구분한다. 건물 유형만 수정하면 임베딩 입력은 바뀌지 않는다.
+
+[공원 적재기](../scripts/03_import/neo4j/facility/culture_importer.py)는 원본 관리번호를 `Park.management_id`로 보관한다. 같은 번호의 서로 다른 공원은 이름과 좌표를 포함한 `Park.id`로 구분한다. 공원이 추가되면 `NEAR_PARK` 관계와 문화·반려동물 온도 점수를 함께 갱신한다.
+
 ```bash
 docker compose up -d postgres neo4j redis elasticsearch backend
 docker compose exec backend python manage.py migrate
@@ -63,7 +67,7 @@ docker compose exec backend python manage.py changepassword user@example.com
 
 ## 4. 선택 기능
 
-벡터 검색을 준비할 때는 [매물 임베딩 비용과 검색 개선 계획](embedding-plan.md)에서 재적재 시 벡터 보존 문제와 예상 비용을 먼저 확인한다.
+벡터 검색을 준비할 때는 [매물 임베딩 비용과 검색 개선 계획](embedding-plan.md)에서 증분 처리 방식과 예상 비용을 먼저 확인한다. [검색·챗봇 평가](evaluation.md)에 실험 결과와 재실행 방법을 정리했다.
 
 [통합 적재기](../scripts/03_import/import_all.py)의 기본 실행에는 아래 세 단계가 포함되지 않는다. 필요한 명령만 실행한다.
 

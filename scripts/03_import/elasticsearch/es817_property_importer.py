@@ -4,7 +4,9 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import Dict, Any, Optional
+
+from embedding_input import EMBEDDING_DIM, EMBEDDING_MODEL, METADATA, embedding_hash
 
 # elasticsearch 모듈 체크
 try:
@@ -13,37 +15,23 @@ except ImportError:
     print("⚠️ 'elasticsearch' 모듈이 설치되어 있지 않습니다. pip install elasticsearch")
     sys.exit(1)
 
-# 상위 디렉토리의 config.py를 로드하기 위한 경로 설정
-current_dir = os.path.dirname(os.path.abspath(__file__))
-script_dir = os.path.dirname(os.path.dirname(current_dir)) # scripts/
-project_root = os.path.dirname(script_dir) # 프로젝트 루트
-sys.path.append(script_dir)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from building_types import FILE_TYPE_MAPPING, resolve_building_type
+from config import Config
 
-try:
-    from config import Config
-except ImportError:
-    # Config 로드 실패 시 기본값 사용을 위한 더미 클래스
-    class Config:
-        BASE_DIR = project_root
 
 class ES817PropertyImporter:
     """
     Elasticsearch 8.17에 매물 데이터를 적재하는 Importer
     
     데이터 소스:
-    - data/RDB/land/*.json (전처리 및 search_text 생성 완료된 데이터)
+    - data/RDB/land/*.json, data/zigbangland/*.json
     
     Target Index:
     - realestate_listings
     """
     
-    INDEX_NAME = "realestate_listings"
-    FILE_TYPE_MAPPING = {
-        "00_통합_빌라주택.json": "빌라주택",
-        "00_통합_아파트.json": "아파트",
-        "00_통합_오피스텔.json": "오피스텔",
-        "00_통합_원투룸.json": "원투룸"
-    }
+    INDEX_NAME = os.getenv("ES_INDEX_NAME", "realestate_listings")
 
     def __init__(self):
         # Elasticsearch 8.17 연결 설정 (환경변수 우선)
@@ -96,7 +84,7 @@ class ES817PropertyImporter:
                 
         return total
 
-    def _transform_doc(self, item: Dict[str, Any], building_type: str) -> Optional[Dict[str, Any]]:
+    def _transform_doc(self, item: Dict[str, Any], building_type: Optional[str]) -> Optional[Dict[str, Any]]:
         """ES 문서 형태로 변환"""
         land_num = item.get("매물번호")
         if not land_num:
@@ -122,7 +110,7 @@ class ES817PropertyImporter:
             "_id": str(land_num),
             "_source": {
                 "land_num": str(land_num),
-                "building_type": building_type,
+                "building_type": resolve_building_type(item, building_type),
                 "deal_type": deal_type,
                 "address": addr_info.get("전체주소", ""),
                 "road_address": addr_info.get("도로명주소", ""),
@@ -144,11 +132,38 @@ class ES817PropertyImporter:
                 "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S")
             }
         }
-        return doc
+        # 한 문서 안에서 입력이 같을 때만 기존 벡터를 유지한다.
+        source = doc.pop("_source")
+        return {
+            **doc,
+            "_op_type": "update",
+            "_retry_on_conflict": 3,
+            "upsert": source,
+            "script": {
+                "source": """
+                    if (ctx._source.embedding_hash != params.hash ||
+                        ctx._source.embedding_model != params.model ||
+                        ctx._source.embedding_dims != params.dims) {
+                        ctx._source.remove('embedding');
+                        ctx._source.remove('embedding_hash');
+                        ctx._source.remove('embedding_model');
+                        ctx._source.remove('embedding_dims');
+                    }
+                    ctx._source.putAll(params.listing);
+                """,
+                "params": {
+                    "listing": source,
+                    "hash": embedding_hash({"_source": source}),
+                    "model": EMBEDDING_MODEL,
+                    "dims": EMBEDDING_DIM,
+                },
+            },
+        }
 
     def create_index(self):
         """인덱스 생성 및 매핑 설정"""
         if self.es.indices.exists(index=self.INDEX_NAME):
+            self.es.indices.put_mapping(index=self.INDEX_NAME, properties=METADATA)
             print(f"[ES 8.17] Index '{self.INDEX_NAME}' already exists.")
             return
 
@@ -175,6 +190,7 @@ class ES817PropertyImporter:
             },
             "mappings": {
                 "properties": {
+                    **METADATA,
                     "land_num": {"type": "keyword"},
                     "building_type": {"type": "keyword"},
                     "deal_type": {"type": "keyword"},
@@ -182,7 +198,7 @@ class ES817PropertyImporter:
                     # 임베딩 벡터 (3072차원)
                     "embedding": {
                         "type": "dense_vector",
-                        "dims": 3072,
+                        "dims": EMBEDDING_DIM,
                         "index": True,
                         "similarity": "cosine",
                         "index_options": {"type": "int8_hnsw", "m": 16, "ef_construction": 128}
@@ -299,9 +315,8 @@ class ES817PropertyImporter:
             json_file = os.path.basename(full_path) # Extract filename
             file_path = full_path
             
-            # 매핑이 있으면 사용, 없으면(직방 등) "원투룸"으로 처리
-            building_type = self.FILE_TYPE_MAPPING.get(json_file, "원투룸")
-            print(f"\nProcessing {json_file} ({building_type})...")
+            building_type = FILE_TYPE_MAPPING.get(json_file)
+            print(f"\nProcessing {json_file} ({building_type or '매물별 분류'})...")
             
             actions = []
             try:

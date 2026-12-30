@@ -1,8 +1,7 @@
-import os
 import sys
+from pathlib import Path
 
-# Add scripts/data_import to path
-sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from database import Database
 
@@ -11,34 +10,10 @@ class CultureScoreImporter:
         self.driver = Database.get_driver()
 
     def import_culture_score(self):
-        """
-        Calculate and import 'Culture Temperature' (Max 100)
-        
-        Metric (Total 100):
-        1. Entertainment (Max 40 pts)
-           - Cinema (20 pts each)
-             - Cap at 40 (2 cinemas)
-             
-        2. Arts & Performance (Max 40 pts)
-           - Art Museum (20 pts each)
-           - Performance Hall (15 pts each)
-             - Sum count * points, Cap at 40
-             
-        3. History & Education (Max 20 pts)
-           - Museum/Memorial (10 pts each)
-           - Library (5 pts each)
-           - Other/Culture Center (5 pts each)
-             - Sum count * points, Cap at 20
-        """
+        """문화시설과 최근접 공원의 점수를 합산한 후 전체 평균 기준으로 환산한다."""
         print("Calculating Culture Temperature...")
         
         with self.driver.session() as session:
-            # Clear existing score
-            session.run("""
-            MATCH (p:Property)-[r:HAS_TEMPERATURE]->(m:Metric {name: 'Culture'})
-            DELETE r
-            """)
-            
             # Step 1: Calculate and store Raw Score (0-100)
             print("  Step 1: Calculating Raw Scores...")
             session.run("""

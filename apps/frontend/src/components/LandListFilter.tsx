@@ -1,6 +1,8 @@
 // apps/frontend/src/components/LandListFilter.tsx
 'use client';
 
+import type { FilterInfo } from '@/api/chatApi';
+
 import { useRef, useState, useEffect } from 'react';
 import { LandFilterParams } from '@/types/land';
 // import { SEOUL_DISTRICTS, DONG_MAP } from '@/common/data/Region'; // 모듈 없음으로 인해 로컬 정의로 대체
@@ -50,20 +52,6 @@ const INITIAL_FILTER: LandFilterParams = {
 
 const TRANSACTION_OPTIONS = ['매매', '전세', '월세', '단기임대'];
 const BUILDING_OPTIONS = ['아파트', '오피스텔', '빌라주택', '원투룸'];
-
-interface FilterInfo {
-    summary: string
-    details: {
-        location?: string
-        facilities?: string[]
-        deal_type?: string
-        building_type?: string
-        max_deposit?: string
-        max_rent?: string
-        style?: string[]
-    }
-    search_strategy?: string
-}
 
 interface LandListFilterProps {
     onFilterChange?: (params: LandFilterParams) => void;

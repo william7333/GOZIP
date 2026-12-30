@@ -3,13 +3,13 @@ import { JWT } from "next-auth/jwt";
 
 declare module "next-auth" {
     interface Session {
+        authError?: "expired" | "unavailable";
         user: {
             id: string;
             userId?: number;
             isNewUser: boolean;
             surveyCompleted: boolean;
             accessToken?: string;
-            refreshToken?: string;
         } & DefaultSession["user"];
     }
 
@@ -24,6 +24,7 @@ declare module "next-auth" {
 
 declare module "next-auth/jwt" {
     interface JWT {
+        authError?: "expired" | "unavailable";
         isNewUser?: boolean;
         surveyCompleted?: boolean;
         accessToken?: string;

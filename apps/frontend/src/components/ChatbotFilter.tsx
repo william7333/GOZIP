@@ -1,32 +1,36 @@
 // apps/frontend/src/components/ChatbotFilter.tsx
 'use client';
 
-interface FilterInfo {
-    summary: string
-    details: {
-        location?: string
-        facilities?: string[]
-        deal_type?: string
-        building_type?: string
-        max_deposit?: string
-        max_rent?: string
-        style?: string[]
-        excluded_floors?: string[]
-        direction?: string
-        options?: string[]  // 세탁기, 에어컨 등 옵션
-    }
-    search_strategy?: string
-}
+import type { FilterInfo } from '@/api/chatApi';
 
 interface ChatbotFilterProps {
     filterInfo: FilterInfo | null;
+    onReset: () => void;
     onToggle?: () => void;
 }
 
-export default function ChatbotFilter({ filterInfo, onToggle }: ChatbotFilterProps) {
-    const handleReset = () => {
-        onToggle?.();
-    };
+const facilities: Record<string, string> = {
+    subway: '지하철역', park: '공원', convenience: '편의점', safety: '안전시설',
+    hospital: '병원', general_hospital: '종합병원', pharmacy: '약국', university: '대학교',
+};
+
+export default function ChatbotFilter({ filterInfo, onToggle, onReset }: ChatbotFilterProps) {
+    const details = filterInfo?.details;
+    const price = details?.deal_type === '매매' ? '매매가' : details?.deal_type === '전세' ? '전세가' : '보증금';
+    const prices = [
+        details?.min_deposit != null && `${price} ${details.min_deposit.toLocaleString('ko-KR')}만원 이상`,
+        details?.max_deposit && `${price} ${details.max_deposit}`,
+        details?.min_rent != null && `월세 ${details.min_rent.toLocaleString('ko-KR')}만원 이상`,
+        details?.max_rent && `월세 ${details.max_rent}`,
+    ].filter(Boolean).join(' / ');
+    const constraints = Object.entries(details?.limits ?? {}).flatMap(([key, limit]) => {
+        const label = facilities[key] ?? key;
+        return [
+            limit.dist != null && `${label} 직선 ${limit.dist}m 이내`,
+            limit.time != null && `${label} 도보 ${limit.time}분 이내`,
+        ].filter(Boolean);
+    });
+    if (details?.max_size != null) constraints.unshift(`전용면적 ${details.max_size}평 이하`);
 
     return (
         <div className="bg-white border border-[var(--color-border-light)] rounded-xl p-6 shadow-[var(--shadow-md)]">
@@ -49,7 +53,7 @@ export default function ChatbotFilter({ filterInfo, onToggle }: ChatbotFilterPro
 
                     {/* 초기화 버튼 */}
                     <button
-                        onClick={handleReset}
+                        onClick={onReset}
                         className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-600 border border-red-300 rounded-lg hover:bg-red-50 hover:border-red-400 transition-colors"
                     >
                         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -108,15 +112,13 @@ export default function ChatbotFilter({ filterInfo, onToggle }: ChatbotFilterPro
                         )}
 
                         {/* 가격 조건 */}
-                        {(filterInfo.details.max_deposit || filterInfo.details.max_rent) && (
+                        {prices && (
                             <div className="flex-1 min-w-[140px] space-y-2">
                                 <label className="block text-sm font-medium text-[var(--color-text-secondary)]">
                                     💰 가격조건
                                 </label>
                                 <div className="px-4 py-2.5 border border-[var(--color-border)] rounded-lg text-sm text-[var(--color-text-primary)] bg-gray-50">
-                                    {filterInfo.details.max_deposit && `보증금 ${filterInfo.details.max_deposit}`}
-                                    {filterInfo.details.max_deposit && filterInfo.details.max_rent && ' / '}
-                                    {filterInfo.details.max_rent && `월세 ${filterInfo.details.max_rent}`}
+                                    {prices}
                                 </div>
                             </div>
                         )}
@@ -124,6 +126,11 @@ export default function ChatbotFilter({ filterInfo, onToggle }: ChatbotFilterPro
 
                     {/* 추가 조건들 - 태그 형태 */}
                     <div className="flex flex-wrap gap-2 pt-2">
+                        {constraints.map(label => (
+                            <span key={String(label)} className="px-3 py-1.5 text-xs bg-sky-50 text-sky-800 border border-sky-200 rounded-full">
+                                {label}
+                            </span>
+                        ))}
                         {/* 방향 */}
                         {filterInfo.details.direction && (
                             <span className="px-3 py-1.5 text-xs bg-yellow-50 text-yellow-700 border border-yellow-200 rounded-full">

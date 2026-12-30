@@ -2,6 +2,31 @@ import NextAuth from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import axios from "axios";
 
+const serverApiUrl = process.env.SERVER_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+type Tokens = { access: string; refresh?: string };
+const refreshing = new Map<string, Promise<Tokens>>();
+
+// Django verifies the token. Its expiration is only used here to schedule renewal.
+function expiresSoon(access?: string) {
+    if (!access) return true;
+    try {
+        const { exp } = JSON.parse(Buffer.from(access.split('.')[1], 'base64url').toString());
+        return !Number.isFinite(exp) || exp * 1000 <= Date.now() + 60_000;
+    } catch {
+        return true;
+    }
+}
+
+function renew(refresh: string) {
+    const active = refreshing.get(refresh);
+    if (active) return active;
+    const pending = axios.post<Tokens>(`${serverApiUrl}/api/users/token/refresh/`, { refresh }, { timeout: 8000 })
+        .then(response => response.data)
+        .finally(() => refreshing.delete(refresh));
+    refreshing.set(refresh, pending);
+    return pending;
+}
+
 const handler = NextAuth({
     providers: [
         CredentialsProvider({
@@ -16,7 +41,6 @@ const handler = NextAuth({
                 }
 
                 try {
-                    const serverApiUrl = process.env.SERVER_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
                     const response = await axios.post(
                         `${serverApiUrl}/api/users/auth/login/`,
                         {
@@ -60,6 +84,20 @@ const handler = NextAuth({
                 token.isNewUser = false;
                 token.surveyCompleted = true;
             }
+            if (!user && expiresSoon(token.accessToken) && token.refreshToken) {
+                try {
+                    const tokens = await renew(token.refreshToken);
+                    token.accessToken = tokens.access;
+                    token.refreshToken = tokens.refresh ?? token.refreshToken;
+                    delete token.authError;
+                } catch (error) {
+                    const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+                    const expired = status === 400 || status === 401 || status === 403;
+                    token.authError = expired ? 'expired' : 'unavailable';
+                    delete token.accessToken;
+                    if (expired) delete token.refreshToken;
+                }
+            }
             return token;
         },
         async session({ session, token }) {
@@ -67,7 +105,7 @@ const handler = NextAuth({
             if (session.user) {
                 session.user.id = token.sub!;
                 session.user.accessToken = token.accessToken as string;
-                session.user.refreshToken = token.refreshToken as string;
+                session.authError = token.authError;
                 session.user.isNewUser = token.isNewUser as boolean;
                 session.user.surveyCompleted = token.surveyCompleted as boolean;
                 session.user.userId = token.userId as number;

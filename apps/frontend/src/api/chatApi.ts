@@ -1,46 +1,53 @@
-// 챗봇 응답 인터페이스
-export interface ChatResponse {
-  answer: string;
-  filter_info?: {
-    summary: string;
-    details: {
-      location?: string;
-      facilities?: string[];
-      deal_type?: string;
-      building_type?: string;
-      max_deposit?: string;
-      max_rent?: string;
-      style?: string[];
-    };
-    search_strategy?: string;
+import { currentSession } from '@/lib/axios';
+
+export interface FilterInfo {
+  summary: string;
+  details: {
+    location?: string;
+    facilities?: string[];
+    deal_type?: string;
+    building_type?: string;
+    max_deposit?: string;
+    max_rent?: string;
+    min_deposit?: number;
+    min_rent?: number;
+    max_size?: number;
+    limits?: Record<string, { dist?: number; time?: number }>;
+    style?: string[];
+    excluded_floors?: string[];
+    direction?: string;
+    options?: string[];
   };
-  properties?: any[];
+  search_strategy?: string;
+}
+
+export interface Recommendation {
+  filter: FilterInfo | null;
+  numbers: string[];
+}
+
+interface ChatResponse {
+  answer: string;
+  filter_info?: FilterInfo;
+  properties?: { id: string | number }[];
   session_id: string;
 }
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
-export const sendChatQuestion = async (question: string, sessionId?: string): Promise<ChatResponse> => {
-  try {
-    const response = await fetch(`${API_BASE_URL}/api/chatbot/query/`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        question,
-        session_id: sessionId || undefined
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Server error: ${response.status}`);
-    }
-
-    const data = await response.json();
-    return data;
-  } catch (error) {
-    console.error('Error sending chat question:', error);
-    throw error;
-  }
-};
+export async function sendChatQuestion(question: string, sessionId: string, owner: string, signal: AbortSignal): Promise<ChatResponse> {
+  const session = await currentSession();
+  if ((session?.user.id ?? 'guest') !== owner) throw new Error('로그인 계정이 변경되었습니다.');
+  const token = session?.user.accessToken;
+  const response = await fetch(`${API_BASE_URL}/api/chatbot/query/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ question, session_id: sessionId }),
+    signal,
+  });
+  if (!response.ok) throw new Error(`Server error: ${response.status}`);
+  return response.json();
+}

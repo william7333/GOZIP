@@ -22,6 +22,17 @@ class LandViewSet(viewsets.ReadOnlyModelViewSet):
     filter_backends = [filters.SearchFilter]
     search_fields = ['land_num', 'address']
 
+    @action(detail=False, methods=["get"])
+    def batch(self, request):
+        """Return only exact listing numbers in the original recommendation order."""
+        numbers = request.query_params.getlist("land_num")
+        if not 1 <= len(numbers) <= 20 or any(not n or len(n) > 100 for n in numbers):
+            return Response({"detail": "매물번호를 1~20개 지정해 주세요."}, status=400)
+        rows = self.get_queryset().filter(land_num__in=numbers)
+        by_number = {str(row.land_num): row for row in rows}
+        ordered = [by_number[n] for n in dict.fromkeys(numbers) if n in by_number]
+        return Response(LandListSerializer(ordered, many=True).data)
+
     def get_queryset(self):
         # with_images() + select_related로 N+1 쿼리 방지
         # price_predictions도 미리 로딩 (N+1 방지)

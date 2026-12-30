@@ -171,6 +171,8 @@ def _format_filter_info(
             "safety": "치안좋음",
             "hospital": "병원가까움",
             "park": "공원가까움",
+            "pharmacy": "약국",
+            "general_hospital": "종합병원",
             "university": "대학가",
         }
         details["facilities"] = [facility_names.get(f, f) for f in facilities]
@@ -189,14 +191,14 @@ def _format_filter_info(
 
     # 가격 조건
     price_info = collected.get("price_info", {})
-    max_deposit = price_info.get("max_deposit") or hard_filters.get("max_deposit")
-    max_rent = price_info.get("max_rent") or hard_filters.get("max_rent")
-    if max_deposit:
+    max_deposit = price_info.get("max_deposit", hard_filters.get("max_deposit"))
+    max_rent = price_info.get("max_rent", hard_filters.get("max_rent"))
+    price_name = {"매매": "매매가", "전세": "전세가"}.get(deal_type, "보증금")
+    if max_deposit is not None:
         deposit_str = _format_price_kr(max_deposit)
         details["max_deposit"] = f"{deposit_str} 이하"
-        price_name = {"매매": "매매가", "전세": "전세가"}.get(deal_type, "보증금")
         summary_parts.append(f"💰 {price_name} {deposit_str}↓")
-    if max_rent:
+    if max_rent is not None:
         rent_str = _format_price_kr(max_rent)
         details["max_rent"] = f"{rent_str} 이하"
         summary_parts.append(f"💵 월세 {rent_str}↓")
@@ -235,7 +237,7 @@ def _format_filter_info(
 
     for field, label, unit in (
         ("min_rent", "월세", "만원 이상"),
-        ("min_deposit", "가격", "만원 이상"),
+        ("min_deposit", price_name, "만원 이상"),
         ("max_size", "전용", "평 이하"),
     ):
         if hard_filters.get(field) is not None:

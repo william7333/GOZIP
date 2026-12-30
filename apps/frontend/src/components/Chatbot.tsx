@@ -1,49 +1,8 @@
 'use client'
 
-import React, { useState, useEffect, useRef } from 'react'
-import { sendChatQuestion } from '../api/chatApi'
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
+import type { useChat } from '@/hooks/useChat'
 import ReactMarkdown from 'react-markdown'
-
-interface Message {
-  id: string
-  type: 'user' | 'ai'
-  content: string
-  timestamp: Date
-}
-
-interface ChatSession {
-  id: string
-  title: string
-  messages: Message[]
-  createdAt: Date
-  updatedAt: Date
-}
-
-interface FilterInfo {
-  summary: string
-  details: {
-    location?: string
-    facilities?: string[]
-    deal_type?: string
-    building_type?: string
-    max_deposit?: string
-    max_rent?: string
-    style?: string[]
-  }
-  search_strategy?: string
-}
-
-interface ChatbotRecommendData {
-  landIds: number[]
-  filterInfo: FilterInfo | null
-  properties: any[]  // graph_results from backend
-}
-
-interface ChatbotProps {
-  onRecommendLands?: (landIds: number[]) => void
-  onChatbotRecommend?: (data: ChatbotRecommendData) => void
-  onChatStart?: () => void
-}
 
 // 순위별 색상 정의
 const rankColors: Record<number, { bg: string; border: string; badge: string }> = {
@@ -60,10 +19,6 @@ const extractSuggestedQuestions = (content: string): { mainContent: string; ques
   const suggestionPattern = /(?:👍|✨|💡)?\s*추가\s*질문[^\n]*(?:제안)?[^\n]*/i;
   const match = content.match(suggestionPattern);
 
-  console.log('=== extractSuggestedQuestions 디버깅 ===');
-  console.log('원본 내용 마지막 200자:', content.substring(content.length - 200));
-  console.log('패턴 매치 결과:', match);
-
   if (!match) {
     return { mainContent: content, questions: [] };
   }
@@ -72,15 +27,11 @@ const extractSuggestedQuestions = (content: string): { mainContent: string; ques
   const mainContent = content.substring(0, splitIndex).trim();
   const questionSection = content.substring(splitIndex + match[0].length).trim();
 
-  console.log('질문 섹션:', questionSection);
-
   // 줄바꿈으로 질문들 분리, 순번 제거
   const questions = questionSection
     .split(/\n/)
     .map(q => q.trim().replace(/^\d+\.\s*/, '')) // 앞의 "1.", "2." 등 순번 제거
     .filter(q => q.length > 0 && !q.match(/^👍/));
-
-  console.log('추출된 질문들:', questions);
 
   return { mainContent, questions };
 };
@@ -157,64 +108,26 @@ const parseRankedContent = (content: string): { rank: number | null; content: st
   return parts;
 };
 
-export default function Chatbot({ onRecommendLands, onChatbotRecommend, onChatStart }: ChatbotProps = {}) {
-  const [sessions, setSessions] = useState<ChatSession[]>([])
-  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null)
-  const [messages, setMessages] = useState<Message[]>([])
+export default function Chatbot({ chat }: { chat: ReturnType<typeof useChat> }) {
+  const { sessions, active, isLoading, send } = chat
+  const currentSessionId = active?.id
+  const messages = active?.messages ?? []
   const [inputValue, setInputValue] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
   const [showHistoryModal, setShowHistoryModal] = useState(false)
-  const [latestFilterInfo, setLatestFilterInfo] = useState<FilterInfo | null>(null)
-  const [latestProperties, setLatestProperties] = useState<any[]>([])
-  const messagesEndRef = useRef<HTMLDivElement>(null)
-  // 초기 마운트 시 저장된 세션 복원
-  useEffect(() => {
-    const savedSessions = localStorage.getItem('chatSessions')
-    const savedCurrentId = localStorage.getItem('currentSessionId')
+  const viewport = useRef<HTMLDivElement>(null)
+  const lastMessage = useRef<HTMLDivElement>(null)
+  const latest = messages[messages.length - 1]
 
-    if (!savedSessions) return
+  useLayoutEffect(() => {
+    const pane = viewport.current
+    const last = lastMessage.current
+    if (!pane || !last) return
+    // Keep the page fixed. Show the start of long replies and the bottom of short ones.
+    const top = last.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop
+    pane.scrollTop = isLoading ? pane.scrollHeight : Math.max(0, top - 16)
+  }, [currentSessionId, latest?.id, isLoading])
 
-    const parsed: ChatSession[] = JSON.parse(savedSessions).map((session: any) => ({
-      ...session,
-      createdAt: new Date(session.createdAt),
-      updatedAt: new Date(session.updatedAt),
-      messages: session.messages.map((msg: any) => ({
-        ...msg,
-        timestamp: new Date(msg.timestamp),
-      })),
-    }))
-
-    setSessions(parsed)
-
-    if (savedCurrentId) {
-      setCurrentSessionId(savedCurrentId)
-      const current = parsed.find(s => s.id === savedCurrentId)
-      if (current) {
-        setMessages(current.messages)
-      }
-    }
-  }, [])
-
-  // 세션 변경 시 LocalStorage 반영
-  useEffect(() => {
-    if (sessions.length === 0) {
-      localStorage.removeItem('chatSessions')
-      return
-    }
-    localStorage.setItem('chatSessions', JSON.stringify(sessions))
-  }, [sessions])
-
-  // 현재 세션 ID 변경 시 LocalStorage 반영
-  useEffect(() => {
-    if (currentSessionId) {
-      localStorage.setItem('currentSessionId', currentSessionId)
-    }
-  }, [currentSessionId])
-
-  // 메시지 변경 시 자동 스크롤
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+  useEffect(() => { setInputValue('') }, [currentSessionId])
 
   // 모달 열릴 때 배경 스크롤 막기
   useEffect(() => {
@@ -247,169 +160,27 @@ export default function Chatbot({ onRecommendLands, onChatbotRecommend, onChatSt
     return date.toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' })
   }
 
-  // 새 채팅 세션 생성 (+ 버튼)
-  const startNewChat = () => {
-    const newId = Date.now().toString()
-
-    const newSession: ChatSession = {
-      id: newId,
-      title: '새 대화',
-      messages: [],
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    }
-
-    setSessions(prev => [newSession, ...prev])
-    setCurrentSessionId(newId)
-    setMessages([])
-  }
-
-  const processQuestion = async (content: string, sessionId: string) => {
-    const userMessage: Message = {
-      id: Date.now().toString(),
-      type: 'user',
-      content: content.trim(),
-      timestamp: new Date(),
-    }
-
-    setMessages(prev => [...prev, userMessage])
-    setIsLoading(true)
-
-    // 대화 시작 알림 (필터 모드 전환)
-    if (onChatStart) {
-      onChatStart();
-    }
-
-    try {
-      // API 호출 (이제 객체를 반환함)
-      const data = await sendChatQuestion(userMessage.content, sessionId);
-      const answer = data.answer || '응답을 받을 수 없습니다.';
-
-      const aiMessage: Message = {
-        id: (Date.now() + 1).toString(),
-        type: 'ai',
-        content: answer,
-        timestamp: new Date(),
-      }
-
-      setMessages(prev => [...prev, aiMessage])
-
-      // 필터 정보와 매물 데이터 저장
-      // ★ 관련 없는 질문이나 에러 응답은 필터를 업데이트하지 않음
-      if (data.filter_info && data.filter_info.details && Object.keys(data.filter_info.details).length > 0) {
-        setLatestFilterInfo(data.filter_info);
-      }
-
-      // AI 응답에서 /landDetail/{id} 형태의 링크를 찾아 매물 ID 추출
-      const landIds = [...answer.matchAll(/\/landDetail\/(\d+)/g)]
-        .map(match => Number(match[1]))
-        .filter(Boolean);
-
-      // 콜백 호출 - 유효한 필터 정보가 있을 때만
-      const hasValidFilter = data.filter_info && data.filter_info.details && Object.keys(data.filter_info.details).length > 0;
-      
-      if (onChatbotRecommend && (landIds.length > 0 || hasValidFilter)) {
-        onChatbotRecommend({
-          landIds,
-          filterInfo: hasValidFilter ? data.filter_info ?? null : null,
-          properties: data.properties || []
-        });
-        setLatestProperties(data.properties || []);
-      } else if (onRecommendLands && landIds.length > 0) {
-        onRecommendLands(landIds);
-      }
-    } catch (error) {
-      console.error('챗봇 에러:', error);
-      setMessages(prev => [
-        ...prev,
-        {
-          id: (Date.now() + 2).toString(),
-          type: 'ai',
-          content: '응답 중 오류가 발생했습니다. 다시 시도해주세요.',
-          timestamp: new Date(),
-        },
-      ])
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  // 메시지 전송 (텍스트 입력)
-  const handleSendMessage = async () => {
+  const handleSendMessage = () => {
     if (!inputValue.trim() || isLoading) return
-
-    let sessionId = currentSessionId
-    if (!sessionId) {
-      sessionId = Date.now().toString()
-      const newSession: ChatSession = {
-        id: sessionId,
-        title: '새 대화',
-        messages: [],
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      }
-      setSessions(prev => [newSession, ...prev])
-      setCurrentSessionId(sessionId)
-    }
-
-    const content = inputValue.trim()
+    void send(inputValue)
     setInputValue('')
-    await processQuestion(content, sessionId)
   }
-
-  // 메시지 변경 시 세션 내용/제목 업데이트
-  useEffect(() => {
-    if (!currentSessionId || messages.length === 0) return
-
-    setSessions(prev =>
-      prev.map(session =>
-        session.id === currentSessionId
-          ? {
-            ...session,
-            messages,
-            updatedAt: new Date(),
-            title:
-              session.title === '새 대화'
-                ? messages[0].content.slice(0, 30) +
-                (messages[0].content.length > 30 ? '...' : '')
-                : session.title,
-          }
-          : session,
-      ),
-    )
-  }, [messages, currentSessionId])
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.shiftKey) {
       e.preventDefault()
       handleSendMessage()
     }
   }
 
-  // 과거 세션 선택
-  const handleSelectSession = (sessionId: string) => {
-    const session = sessions.find(s => s.id === sessionId)
-    if (!session) return
-    setCurrentSessionId(sessionId)
-    setMessages(session.messages)
+  const handleSelectSession = (id: string) => {
+    chat.select(id)
     setShowHistoryModal(false)
   }
 
-  // 과거 세션 삭제
-  const handleDeleteSession = (sessionId: string, e: React.MouseEvent) => {
+  const handleDeleteSession = (id: string, e: React.MouseEvent) => {
     e.stopPropagation()
-    if (!confirm('이 대화를 삭제하시겠습니까?')) return
-
-    setSessions(prev => {
-      const filtered = prev.filter(s => s.id !== sessionId)
-
-      if (currentSessionId === sessionId) {
-        setCurrentSessionId(null)
-        setMessages([])
-      }
-
-      return filtered
-    })
+    if (confirm('이 대화를 삭제하시겠습니까?')) chat.remove(id)
   }
 
   return (
@@ -425,7 +196,7 @@ export default function Chatbot({ onRecommendLands, onChatbotRecommend, onChatSt
           <div className="flex items-center gap-2">
             {/* 새 채팅(+ 버튼) */}
             <button
-              onClick={startNewChat}
+              aria-label="새 대화" onClick={() => chat.select(null)}
               className="w-9 h-9 flex items-center justify-center rounded-full border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)] transition-colors"
             >
               <svg
@@ -473,7 +244,8 @@ export default function Chatbot({ onRecommendLands, onChatbotRecommend, onChatSt
         </div>
 
         {/* 메시지 영역 */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+        {chat.storageError && <p role="alert">이 브라우저에 대화 기록을 저장할 수 없어요.</p>}
+        <div ref={viewport} aria-label="대화 내용" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6 space-y-4 [overflow-anchor:none]">
           {messages.length === 0 && !isLoading ? (
             /* 초기 화면 - 환영 메시지 및 추천 질문 */
             <div className="flex flex-col items-center justify-center h-full space-y-6">
@@ -486,61 +258,19 @@ export default function Chatbot({ onRecommendLands, onChatbotRecommend, onChatSt
               {/* 추천 질문 버튼 */}
               <div className="flex flex-wrap gap-3 justify-center max-w-md">
                 <button
-                  onClick={() => {
-                    const sessionId = currentSessionId || Date.now().toString();
-                    if (!currentSessionId) {
-                      const newSession: ChatSession = {
-                        id: sessionId,
-                        title: '새 대화',
-                        messages: [],
-                        createdAt: new Date(),
-                        updatedAt: new Date(),
-                      };
-                      setSessions(prev => [newSession, ...prev]);
-                      setCurrentSessionId(sessionId);
-                    }
-                    processQuestion('강남 원룸 추천해줘', sessionId);
-                  }}
+                  disabled={isLoading} onClick={() => send('강남 원룸 추천해줘')}
                   className="px-4 py-2 bg-white border-2 border-purple-200 text-purple-600 rounded-full text-sm font-medium hover:bg-purple-50 hover:border-purple-300 transition-all shadow-sm"
                 >
                   강남 원룸 추천해줘
                 </button>
                 <button
-                  onClick={() => {
-                    const sessionId = currentSessionId || Date.now().toString();
-                    if (!currentSessionId) {
-                      const newSession: ChatSession = {
-                        id: sessionId,
-                        title: '새 대화',
-                        messages: [],
-                        createdAt: new Date(),
-                        updatedAt: new Date(),
-                      };
-                      setSessions(prev => [newSession, ...prev]);
-                      setCurrentSessionId(sessionId);
-                    }
-                    processQuestion('전세 매물 알려줘', sessionId);
-                  }}
+                  disabled={isLoading} onClick={() => send('전세 매물 알려줘')}
                   className="px-4 py-2 bg-white border-2 border-purple-200 text-purple-600 rounded-full text-sm font-medium hover:bg-purple-50 hover:border-purple-300 transition-all shadow-sm"
                 >
                   전세 매물 알려줘
                 </button>
                 <button
-                  onClick={() => {
-                    const sessionId = currentSessionId || Date.now().toString();
-                    if (!currentSessionId) {
-                      const newSession: ChatSession = {
-                        id: sessionId,
-                        title: '새 대화',
-                        messages: [],
-                        createdAt: new Date(),
-                        updatedAt: new Date(),
-                      };
-                      setSessions(prev => [newSession, ...prev]);
-                      setCurrentSessionId(sessionId);
-                    }
-                    processQuestion('교통 좋은 곳 어디야?', sessionId);
-                  }}
+                  disabled={isLoading} onClick={() => send('교통 좋은 곳 어디야?')}
                   className="px-4 py-2 bg-white border-2 border-purple-200 text-purple-600 rounded-full text-sm font-medium hover:bg-purple-50 hover:border-purple-300 transition-all shadow-sm"
                 >
                   교통 좋은 곳 어디야?
@@ -551,7 +281,7 @@ export default function Chatbot({ onRecommendLands, onChatbotRecommend, onChatSt
             /* 기존 메시지 표시 */
             <>
               {messages.map(message => (
-                <div key={message.id}>
+                <div key={message.id} ref={message === latest ? lastMessage : undefined}>
                   {message.type === 'user' ? (
                     /* 사용자 메시지 */
                     <div className="flex justify-end">
@@ -652,21 +382,7 @@ export default function Chatbot({ onRecommendLands, onChatbotRecommend, onChatSt
                                   {examples.map((example, exIndex) => (
                                     <button
                                       key={exIndex}
-                                      onClick={() => {
-                                        const sessionId = currentSessionId || Date.now().toString();
-                                        if (!currentSessionId) {
-                                          const newSession: ChatSession = {
-                                            id: sessionId,
-                                            title: '새 대화',
-                                            messages: [],
-                                            createdAt: new Date(),
-                                            updatedAt: new Date(),
-                                          };
-                                          setSessions(prev => [newSession, ...prev]);
-                                          setCurrentSessionId(sessionId);
-                                        }
-                                        processQuestion(example, sessionId);
-                                      }}
+                                      disabled={isLoading} onClick={() => send(example)}
                                       className="px-3 py-1.5 bg-white border border-indigo-200 text-indigo-600 text-sm rounded-full hover:bg-indigo-50 transition-all shadow-sm"
                                     >
                                       {example}
@@ -690,21 +406,7 @@ export default function Chatbot({ onRecommendLands, onChatbotRecommend, onChatSt
                                   {questions.map((question, qIndex) => (
                                     <button
                                       key={qIndex}
-                                      onClick={() => {
-                                        const sessionId = currentSessionId || Date.now().toString();
-                                        if (!currentSessionId) {
-                                          const newSession: ChatSession = {
-                                            id: sessionId,
-                                            title: '새 대화',
-                                            messages: [],
-                                            createdAt: new Date(),
-                                            updatedAt: new Date(),
-                                          };
-                                          setSessions(prev => [newSession, ...prev]);
-                                          setCurrentSessionId(sessionId);
-                                        }
-                                        processQuestion(question, sessionId);
-                                      }}
+                                      disabled={isLoading} onClick={() => send(question)}
                                       className="text-left px-3 py-2 bg-white border border-purple-200 rounded-lg text-sm text-purple-700 hover:bg-purple-100 hover:border-purple-300 transition-colors"
                                     >
                                       {question}
@@ -724,9 +426,11 @@ export default function Chatbot({ onRecommendLands, onChatbotRecommend, onChatSt
                 </div>
               ))}
 
-
               {isLoading && (
-                <p className="text-sm text-gray-400">AI가 답변을 생성 중입니다...</p>
+                <div role="status" className="inline-flex items-center gap-2 rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-600">
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-blue-500 motion-safe:animate-pulse" />
+                  답변을 준비하고 있어요…
+                </div>
               )}
             </>
           )}

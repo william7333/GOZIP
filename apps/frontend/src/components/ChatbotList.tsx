@@ -30,6 +30,7 @@ const ITEMS_PER_PAGE = 5;
 export default function ChatbotList({ chatbotProperties, isLoading, onToggle }: ChatbotListProps) {
     const router = useRouter();
     const { data: session } = useSession();
+    const ownerId = session?.user.id;
     const [currentPage, setCurrentPage] = useState<number>(1);
     const [currentPageGroup, setCurrentPageGroup] = useState<number>(0);
     const [favorites, setFavorites] = useState<Set<number>>(new Set());
@@ -43,7 +44,7 @@ export default function ChatbotList({ chatbotProperties, isLoading, onToggle }: 
     // 로그인된 사용자 기준으로 DB에 있는 찜 목록 불러오기
     useEffect(() => {
         const loadFavoritesFromServer = async () => {
-            if (!session) {
+            if (!ownerId) {
                 setFavorites(new Set());
                 return;
             }
@@ -57,7 +58,7 @@ export default function ChatbotList({ chatbotProperties, isLoading, onToggle }: 
         };
 
         loadFavoritesFromServer();
-    }, [session]);
+    }, [ownerId]);
 
     // 페이지네이션 계산
     const totalPages = Math.ceil(chatbotProperties.length / ITEMS_PER_PAGE);

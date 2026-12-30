@@ -137,6 +137,29 @@ def summary(state, cards, ranks):
     return " ".join(lines)
 
 
+def recommendation_intro(state, ranks):
+    filters = state["hard_filters"]
+    terms = [
+        filters.get("location"),
+        filters.get("building_type"),
+        None
+        if filters.get("deal_type") == "월세" and filters.get("max_rent")
+        else filters.get("deal_type"),
+    ]
+    for key, name in (("max_deposit", "보증금"), ("max_rent", "월세")):
+        if filters.get(key) is not None:
+            terms.append(f"{name} {filters[key]:,}만원 이하")
+    for kind, bound in (filters.get("limits") or {}).items():
+        if kind in ("subway", "park") and bound.get("dist"):
+            label = "역" if kind == "subway" else "공원"
+            terms.append(f"{label}에서 직선 {bound['dist']:g}m 이내")
+    title = " · ".join(str(t) for t in terms if t)
+    overview = preference_evidence.overview(state, ranks)
+    return f"{title} 조건으로 {len(ranks)}건을 골랐어요." + (
+        " " + overview if overview else ""
+    )
+
+
 def generate(state: RAGState):
     context = []
     for row, item in zip(state["sql_results"], state["graph_results"], strict=True):
@@ -187,10 +210,41 @@ def generate(state: RAGState):
         ]
     except (ValueError, OpenAIError):
         pass
-    parts = [summary(state, cards, ranks)]
+    compact = state["intent"] not in (
+        "compare",
+        "detail",
+        "sort",
+        "similar",
+    ) and not state.get("explicit_order")
+    parts = [
+        recommendation_intro(state, ranks) if compact else summary(state, cards, ranks)
+    ]
     for i, (rank, card, item) in enumerate(zip(ranks, cards, visible, strict=True)):
         row = item["postgres_details"]
         fields = card[0]
+        if compact:
+            h = state["hard_filters"]
+            keep = {"style", "cost", "facilities"}
+            if (
+                (h.get("location") or "").endswith("역")
+                or "subway" in (h.get("facilities") or [])
+                or "역" in state["question"]
+            ):
+                keep.add("station")
+            if h.get("options") or re.search(
+                "옵션|가전|가구|보안|수납|설비", state["question"]
+            ):
+                keep.add("options")
+            if (
+                h.get("direction")
+                or h.get("excluded_floors")
+                or re.search("방향|층|방 수|욕실", state["question"])
+            ):
+                keep.add("area")
+            fields = {k: v for k, v in fields.items() if k in keep}
+            fields["cost"] = fields["cost"].split(" · 월 ")[0].split(" · 월세 상한")[0]
+            if card[2] and "area" not in fields:
+                fields["cost"] += f" · 전용 {card[2]:g}㎡"
         key = highlights[i] if i < len(highlights) else "cost"
         first = "style" if "style" in fields else key if key in fields else "cost"
         lines = [

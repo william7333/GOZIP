@@ -50,6 +50,19 @@ def capture(q, result, response, elapsed):
                     "price_unit": "만원",
                     "area": info.get("전용/공급면적"),
                     "rooms": info.get("방/욕실개수"),
+                    # Source fields for facts now displayed on the recommendation cards.
+                    "building_type": row.get("building_type"),
+                    "floor": info.get("해당층/전체층"),
+                    "direction": info.get("주실기준/방향"),
+                    "maintenance": (row.get("trade_info") or {}).get("관리비"),
+                    "amenities": [
+                        info[k]
+                        for k in ("생활시설", "냉방시설", "기타시설", "보안시설")
+                        if info.get(k) not in (None, "", "-")
+                    ],
+                    "options": row.get("additional_options") or [],
+                    "preference_evidence": prop.get("evidence", {}),
+                    "rent_limit": (result.get("hard_filters") or {}).get("max_rent"),
                     "nearby": prop.get("nearby", {}),
                     "style_tags": prop.get("style_tags", []),
                     "station": (prop.get("poi_details") or [])[:1],
@@ -116,7 +129,7 @@ def main():
     verify(get_es_client())
     questions = load("questions.json")
     grades = load("qrels.json")
-    assert len(questions) == 200
+    assert questions and len({q["id"] for q in questions}) == len(questions)
     missing = set()
     replay = os.environ.get("EVAL_REPLAY") == "yes"
     if replay:

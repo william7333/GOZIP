@@ -83,6 +83,7 @@ def cases():
         reject=None,
         deal="월세",
         deposit=None,
+        targets=None,
     ):
         n = len(rows) + 1
         rows.append(
@@ -99,6 +100,7 @@ def cases():
                 "max_deposit": deposit,
                 "style": style,
                 "facility": facility,
+                **({"targets": targets, "split": "holdout"} if targets else {}),
             }
         )
 
@@ -186,4 +188,85 @@ def cases():
     ):
         add("reject", q, reject="irrelevant_query")
     assert len(rows) == len({(x["previous"], x["question"]) for x in rows}) == 200
+    expanded(add)
+    assert len({(q["previous"], q["question"]) for q in rows}) == 320
     return rows
+
+
+# New, held-out natural language requests. Gold evidence is separate from app tags.
+PREFERENCES = [
+    (
+        "고급감",
+        "럭셔리한|고급스러운|프리미엄 분위기의",
+        "고급|럭셔리|하이엔드|프리미엄",
+    ),
+    (
+        "세련미",
+        "세련된|감각적인|스타일리시한",
+        "세련|감각적|스타일리시|트렌디|스타일리쉬",
+    ),
+    ("현대적", "모던한|현대적인|미니멀한", "모던|현대적|미니멀|심플"),
+    ("아늑함", "아늑한|포근한|따뜻한 느낌의", "아늑|포근|따스|따뜻한분위기"),
+    (
+        "채광",
+        "해가 잘 드는|햇살 가득한|자연광이 좋은",
+        "채광|햇살|햇빛|일조|햇볕|해가잘",
+    ),
+    ("정숙", "조용한|한적한|소음이 적은", "조용|한적|정숙|방음|소음없"),
+    ("청결", "청결한|깨끗한|깔끔한", "청결|깨끗|깔끔"),
+    (
+        "전망",
+        "시야가 탁 트인|전망이 좋은|뷰가 좋은",
+        "탁트|탁뜨|전망|뷰좋|뷰가좋|막힘없",
+    ),
+    ("개방감", "널찍한|공간이 넓은|넓은", "넓|널찍|넓직|큼직"),
+    (
+        "수납",
+        "수납이 넉넉한|수납공간 많은|짐 보관할 공간이 충분한",
+        "수납|붙박이장|옷장",
+    ),
+    (
+        "보안",
+        "보안 좋은|방범이 잘 된|보안시설이 든든한",
+        "보안|공동현관|CCTV|경비원|도어락",
+    ),
+    ("화이트", "화이트톤|흰색 인테리어의|하얀 느낌의", "화이트|흰색|백색|하얀"),
+    ("가전", "풀옵션|가전이 다 갖춰진|풀옵션인", "풀옵|풀가전|가전완비"),
+    ("복층", "복층인|복층 구조의|복층형", "복층"),
+    ("신축", "신축|새로 지은|첫 입주 가능한", "신축(?!급|같|처럼)|첫입주|새건물"),
+    ("실용", "실용적인|공간 활용이 좋은|효율적인 구조의", "실용|효율|공간활용"),
+    ("분리", "분리형|주방이 분리된|공간 분리된", "분리형|주방분리|주방이분리|공간분리"),
+    ("수리", "리모델링한|올수리된|최근 리모델링한", "리모델링|올수리|전체수리"),
+    ("야외", "테라스가 있는|테라스 딸린|개인 테라스 있는", "테라스"),
+    ("가성비", "가성비 좋은|가격이 합리적인|저렴한", "저렴|가성비|합리적|시세보다낮"),
+]
+PATTERNS = {key: regex for key, _, regex in PREFERENCES}
+
+
+def expanded(add):
+    for i, (key, variants, _) in enumerate(PREFERENCES):
+        for j in range(6):
+            loc = DISTRICTS[(i * 7 + j * 3) % 15] + "구"
+            phrase = variants.split("|")[j % 3]
+            target = [key]
+            if j == 5:
+                other, expressions, _ = PREFERENCES[(i + 7) % len(PREFERENCES)]
+                phrase += " 느낌에 " + expressions.split("|")[0]
+                target.append(other)
+            cap = 130 if j == 3 else None
+            text = [
+                f"{loc} 월세 중 {phrase} 곳을 보여 줘",
+                f"내 취향은 {phrase} 집이야. {loc}에서 월세로 구할 수 있을까?",
+                f"월세 알아보는데 {loc} 쪽에 {phrase} 방 있어?",
+                f"{loc}에서 월 130만원 이하로 {phrase} 월세 추천 부탁해",
+                f"{phrase} 집을 찾고 있어. {loc} 월세 위주로 골라줄래?",
+                f"{loc} 월세로 {phrase} 집을 추천해 줘. 두 조건 다 중요해",
+            ][j]
+            add(
+                "dual" if j == 5 else "paraphrase",
+                text,
+                loc,
+                cap,
+                phrase,
+                targets=target,
+            )

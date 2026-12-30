@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from .cases import STYLES, cases
+from .cases import PATTERNS, STYLES, cases
 
 ROOT = Path(os.environ.get("EVAL_DIR", "/results"))
 ROOT.mkdir(exist_ok=True, parents=True)
@@ -79,6 +79,10 @@ def gold():
             WHERE r.distance <= 500 RETURN p.id,min(r.distance)"""):
             park[str(r[0])] = r[1]
     evidence = {style: re.compile(pattern, re.IGNORECASE) for style, pattern in STYLES}
+    rules = {k: re.compile(pattern, re.I) for k, pattern in PATTERNS.items()}
+    negative = re.compile(
+        r"불가|금지|아니|않|안됨|없음|예정|원하시는|찾으시는|문의|상담|중개|부족|취약"
+    )
     result = {}
     for q in cases():
         if q["reject"]:
@@ -97,6 +101,16 @@ def gold():
                 grade = 3 if close else 2
             elif q["location"] not in (address or "").split():
                 continue
+            elif q.get("targets"):
+                clauses = [
+                    x
+                    for x in re.split(r"[.,!?\n|★]+", detail.replace(" ", ""))
+                    if not negative.search(x)
+                ]
+                matches = sum(
+                    any(rules[k].search(x) for x in clauses) for k in q["targets"]
+                )
+                grade = 3 if matches == len(q["targets"]) else 1 if matches else 0
             elif q["style"]:
                 hits = set(evidence[q["style"]].findall(detail.replace(" ", "")))
                 grade = min(3, 1 + len(hits))

@@ -31,7 +31,8 @@ BOUND = re.compile(
     r"(월세|보증금|전세(?:가)?|매매(?:가)?)(?:은|는|도|을|를|이|가)?\s*"
     r"(?:(최대|최소|상한|하한)(?:은|는|을|이)?\s*)?"
     r"(\d+(?:,\d{3})*)\s*(억|천|백)?\s*(?:만\s*원?|원)?\s*"
-    r"(이하|까지|이상|부터|이내|넘지\s*않|넘지\s*말|안\s*넘|초과하지\s*않|미만|초과)?"
+    r"(?:은|는|을|를)?\s*"
+    r"(이하|까지|이상|부터|이내|넘(?:기)?지\s*(?:않|말)|안\s*넘|초과하지\s*않|미만|초과)?"
 )
 
 
@@ -140,6 +141,20 @@ def update(state):
         delta = {}
     drop = set(a.get("remove_fields") or [])
     drop.difference_update(bounds)
+    # A replacement can be parsed both as a removal and as a new value.
+    if intent in ("new_search", "refine_search"):
+        replacement = re.search(
+            r"(?:말고|대신)\s*(원투룸|원룸|투룸|빌라주택|빌라|오피스텔|아파트)(?=만|으로|로|[ .,!~?]|$)",
+            text,
+        )
+        if replacement:
+            kind = replacement[1]
+            delta["building_type"] = {
+                "원룸": "원투룸",
+                "투룸": "원투룸",
+                "빌라": "빌라주택",
+            }.get(kind, kind)
+            drop.discard("building_type")
     follow = re.search(
         r"그대로|바꿔|변경|그중|거기에|아까|추가|넓혀|좁혀|말고|올려|낮춰|만 해줘", text
     )
@@ -194,7 +209,15 @@ def update(state):
         []
         if intent in ("detail", "compare", "sort", "similar")
         or ("style" in drop and not a.get("replace_styles"))
-        else [s for s in a.get("soft_filters", []) if not UNITS.search(s)]
+        else [
+            s
+            for s in a.get("soft_filters", [])
+            if not UNITS.search(s)
+            and not re.fullmatch(
+                r"(?:두|모든|각|이)?\s*조건(?:을|이|은)?\s*(?:모두|다|전부)?\s*(?:중요|필수|충족)(?:함|해|한)?",
+                s.strip(),
+            )
+        ]
     )
     if (
         "보안" in text

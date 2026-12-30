@@ -2,12 +2,14 @@
 
 import json
 import math
+import os
 import random
 from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import mean
 
 from .benchmark import ROOT, load, save
+from .reliability import diagnostics
 
 METHODS = ["keyword", "vector", "rrf", "neo_rrf", "end-to-end"]
 GROUPS = {
@@ -21,6 +23,8 @@ GROUPS = {
     "mixed": "복합",
     "followup": "후속",
     "change": "변경",
+    "paraphrase": "새 선호 표현",
+    "dual": "두 가지 선호",
     "reject": "범위 외",
 }
 
@@ -61,7 +65,9 @@ def extraction(questions, chats):
 def paired(questions, baseline, other):
     # Resample locations rather than treating near-duplicate queries as independent.
     delta = defaultdict(list)
-    for q, a, b in zip(questions, baseline, other):
+    for q, a, b in zip(
+        [q for q in questions if not q["reject"]], baseline, other, strict=True
+    ):
         assert q["id"] == a["id"] == b["id"]
         if a["split"] == "holdout" and a["relevant"]:
             delta[q["location"]].append(b["nDCG@3"] - a["nDCG@3"])
@@ -83,6 +89,11 @@ def paired(questions, baseline, other):
 
 def main():
     qs, chats = load("questions.json"), load("chat.json")
+    groups = {
+        k: v
+        for k, v in GROUPS.items()
+        if k in ("all", "dev", "holdout") or any(q["group"] == k for q in qs)
+    }
     reports = {m: load(m + "-summary.json") for m in METHODS}
     records = {m: load(m + ".json") for m in METHODS}
     ledger = {}
@@ -125,17 +136,54 @@ def main():
         "p95_ms": sorted(r["ms"] for r in chats)[math.ceil(0.95 * len(chats)) - 1],
         "mean_ms": mean(r["ms"] for r in chats),
     }
-    save("summary.json", summary)
+    if path := os.getenv("EVAL_MULTITURN_DIR"):
+        folder = Path(path)
+        summary["multiturn"] = json.loads((folder / "summary.json").read_text())
+        for name in ("before", "intermediate"):
+            if previous := os.getenv(f"EVAL_MULTITURN_{name.upper()}"):
+                prior = Path(previous)
+                if (prior / "scenarios.json").read_bytes() != (
+                    folder / "scenarios.json"
+                ).read_bytes():
+                    raise ValueError("Different dialogue scripts")
+                summary["multiturn_" + name] = json.loads(
+                    (prior / "summary.json").read_text()
+                )
+    if (ROOT / "audit-calibrated-summary.json").exists():
+        summary["audit"] = load("audit-calibrated-summary.json")
     for k in ["checks", "status", "costs_usd", "p95_ms", "paired"]:
         print(k, summary[k])
-    for i, (q, r) in enumerate(zip(qs, chats)):
-        q.update(status=r["status"], ms=r["ms"], top={})
+    scores = defaultdict(dict)
+    if (ROOT / "ragas.json").exists():
+        for score in load("ragas.json"):
+            scores[score["id"]][score["metric"]] = score.get("value")
+    control = (
+        load("control-ragas.json") if (ROOT / "control-ragas.json").exists() else []
+    )
+    summary["diagnostics"] = diagnostics(
+        qs, records["end-to-end"], chats, scores, control
+    )
+    save("summary.json", summary)
+    by_id = {
+        method: {row["id"]: row for row in rows} for method, rows in records.items()
+    }
+    for q, r in zip(qs, chats, strict=True):
+        assert q["id"] == r["id"]
+        q.update(
+            status=r["status"],
+            ms=r["ms"],
+            top={},
+            answer=r["answer"],
+            ragas=scores[q["id"]],
+        )
+        if "audit" in summary and q["style"]:
+            q["evidence"] = load(f"audit-calibrated/{q['id']}.json")["verdicts"]
         if not q["reject"]:
             for m in METHODS:
-                rec = records[m][i]
+                rec = by_id[m][q["id"]]
                 q["top"][m] = {"ids": rec["ids"][:3], "score": rec.get("nDCG@3")}
     html = Path(__file__).with_name("report.html").read_text()
-    payload = json.dumps([summary, qs, GROUPS], ensure_ascii=False).replace(
+    payload = json.dumps([summary, qs, groups], ensure_ascii=False).replace(
         "<", r"\u003c"
     )
     (ROOT / "report.html").write_text(html.replace("/*PAYLOAD*/", payload))

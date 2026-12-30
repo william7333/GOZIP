@@ -6,9 +6,12 @@ import os
 import re
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
+
+from .scenarios import extra_dialogues
 
 SCENARIOS = Path(__file__).with_name("dialogues.json")
 NUMERIC = {"max_rent", "max_deposit", "station_m", "park_m"}
@@ -18,6 +21,8 @@ LINK = re.compile(r"\]\(/landDetail/(\d+)\)")
 
 def load_dialogues():
     cases = json.loads(SCENARIOS.read_text(encoding="utf-8"))
+    cases.extend(extra_dialogues())
+    assert len({tuple(t[0] for t in c["turns"]) for c in cases}) == len(cases)
     seen = set()
     for case in cases:
         key = case["id"]
@@ -208,6 +213,7 @@ def play(case, allowed, service, redis):
         return {
             "id": case["id"],
             "group": case["group"],
+            "family": case.get("family", case["id"]),
             "turns": turns,
             "eligible_count": len(allowed),
             "success": success,
@@ -273,12 +279,29 @@ def run(cases):
         patch.object(embedding_service, "_client", return_value=api),
         patch.object(service, "UserSearchLog"),
     ):
-        for case in cases:
-            row = play(case, goals[case["id"]], service, redis)
-            rows.append(row)
-            save(case["id"] + ".json", row)
+
+        def evaluate(case):
+            from django.db import connections
+
+            try:
+                row = play(case, goals[case["id"]], service, redis)
+                save(case["id"] + ".json", row)
+                return row
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for row in pool.map(evaluate, cases):
+                rows.append(row)
+
     summary = {
         "all": summarize(rows),
+        "original": summarize(rows[:20]),
+        "expanded": summarize(rows[20:]),
+        "families": {
+            f: summarize([r for r in rows if r["family"] == f])
+            for f in sorted({r["family"] for r in rows[20:]})
+        },
         "cost_usd": account(),
         "groups": {
             g: summarize([r for r in rows if r["group"] == g])

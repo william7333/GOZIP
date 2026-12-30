@@ -14,21 +14,34 @@ label{display:inline-block;margin:7px 18px 7px 0}
 .stats div{background:#e8f4f3;padding:14px;border-radius:12px;color:#236666}.stats strong{display:block;font-size:24px;line-height:1.4;color:#103d41}
 details{border-bottom:1px solid #e4ebf2;padding:12px 0}summary{cursor:pointer}summary span{color:#60708a;margin-right:10px}
 .bar{background:linear-gradient(90deg,#cdf1e7 var(--v),transparent 0)}#rows{max-height:480px;overflow:auto}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#f3f5f9;border-radius:10px;padding:16px}
 </style>
 <main>
 <header><small>GOZIP　 /　 SEARCH EVALUATION</small><h1>검색과 챗봇 응답 평가</h1>
-<p>전체 200개 사례 중 190개는 매물 추천, 10개는 서비스 범위 판별에 사용했습니다.</p></header>
+<p>검색 사례와 서비스 범위 판별을 따로 집계합니다.</p></header>
 <div class="stats" id="stats"></div>
 <section><h2>검색 방식별 성능</h2>
 <label>비교 대상 <select id="group"></select></label><label>강조할 지표 <select id="metric"></select></label>
-<p class="note">처음 네 방식에는 정답 조건을 제공합니다. 챗봇은 실제 질문 분석과 응답 분기를 포함하며, 추천을 보류한 사례의 순위 점수는 0입니다.</p>
+<p class="note">처음 네 방식에는 정답 조건을 제공합니다. 최신 원문 검색과 선호 근거 재정렬은 챗봇 행에 반영됩니다. 챗봇은 실제 질문 분석과 응답 분기를 포함하며, 추천을 보류한 사례의 순위 점수는 0입니다.</p>
 <table id="scores"></table>
-<p class="note">필수 충족률은 반환된 상위 3건 중 필수 조건에 맞는 비율입니다. 관련성은 원문과 위치 정보를 사용한 규칙 기반 판정으로, 사람이 매긴 점수와 다를 수 있습니다.</p></section>
-<section><h2>RAGAS · 추천 답변에 한정</h2><div class="stats" id="ragas"></div>
-<p class="note">검색 문맥은 상위 매물의 DB 정보입니다. 기준 답변도 선택된 매물의 구조화된 정보로 작성했으므로 사실 전달을 점검하는 지표입니다. 추천 매물의 적합성은 위 검색 지표에서 확인하세요.</p></section>
+<p class="note">정답 매물이 없는 질문은 순위 지표에서 제외합니다. 필수 충족률은 반환된 상위 3건 중 필수 조건에 맞는 비율입니다. 관련성은 원문과 위치 정보를 사용한 규칙 기반 판정으로, 사람이 매긴 점수와 다를 수 있습니다.</p></section>
+<section><h2>RAGAS · 선택한 그룹의 추천 답변</h2><div class="stats" id="ragas"></div>
+<p class="note">카드 아래에 유효 점수 수와 해당 그룹의 추천 답변 수를 표시합니다. 검색 문맥은 상위 매물의 DB 정보입니다. 기준 답변도 선택된 매물의 구조화된 정보로 작성했으므로 사실 전달을 점검하는 지표입니다. 추천 매물의 적합성은 위 검색 지표에서 확인하세요.</p></section>
+<section id="multi" hidden><h2>멀티턴 대화</h2><div id="multiStats" class="stats"></div>
+<p class="note">TSR은 최종 조건과 매물 추천이 모두 성공한 대화 비율입니다. JGA는 누적 조건이 모두 일치한 턴 비율입니다. 고정 대본으로 별도 실행했습니다.</p>
+<table id="multiTable"><thead><tr><th>유형</th><th>대화 성공</th><th>TSR</th><th>조건 일치</th><th>JGA</th></tr></thead><tbody></tbody></table></section>
+<section hidden id="audit"><h2>선호 근거 검토</h2>
+<p class="note">순위를 섞고 검색 점수와 태그를 숨긴 뒤 원문과 일치하는 인용문만 Luna가 검토했습니다. 모든 선호에 직접 근거가 있는지 평가하며 실제 매물 상태와 다를 수 있습니다.</p>
+<div id="auditStats" class="stats"></div></section>
+<section id="quality" hidden><h2>평가 범위와 해석</h2>
+<p id="coverage"></p><p class="note">구·역을 묶어 2,000회 재표집한 95% 구간입니다. 실제 사용자 전체에 대한 보장은 없습니다. 선호별 표는 새 단일 선호 질문만 집계합니다.</p>
+<table id="prefs"><thead><tr><th>선호</th><th>채점 / 전체</th><th>Precision@3</th><th>nDCG@3</th></tr></thead><tbody></tbody></table>
+<h3 id="pairedTitle" hidden>같은 기준으로 다시 채점한 이전 답변과 현재 답변</h3>
+<table id="pairs" hidden><thead><tr><th>RAGAS</th><th>공통 질문</th><th>이전</th><th>현재</th><th>차이의 95% 구간</th></tr></thead><tbody></tbody></table>
+</section>
 <section><h2>질문별 결과</h2><label>질문 검색 <input type="search" id="term" placeholder="질문 번호 또는 키워드"></label>
 <label>응답 <select id="status"></select></label><span id="count"></span>
-<p class="note">위에서 고른 비교 대상을 적용합니다. 질문을 펼치면 방식별 상위 3건의 매물번호와 nDCG@3을 볼 수 있습니다.</p>
+<p class="note">위에서 고른 비교 대상을 적용합니다. 질문을 펼치면 방식별 상위 3건의 매물번호와 nDCG@3, 개별 RAGAS 점수, 실제 답변을 볼 수 있습니다.</p>
 <div id="rows"></div></section>
 </main>
 <script>
@@ -38,8 +51,42 @@ const methods={keyword:'키워드',vector:'벡터',rrf:'RRF',neo_rrf:'RRF + Neo4
 const labels={recommend:'매물 추천',empty:'결과 없음',clarify:'추가 질문',out_of_service_area:'지역 제한',irrelevant_query:'주제 제한'};
 const metrics=['nDCG@3','nDCG@10','P@3','P@10','R@3','R@10','MRR@50','hard@3'];
 const card=(a,b)=>'<div>'+a+'<strong>'+b+'</strong></div>';
-$('stats').innerHTML=card('추천 답변',data.status.all.recommend+' / 190')+card('범위 판별 정답',data.reject_correct+' / 10')+(data.replay?card('평가 방식','저장값 재생'):card('추정 P95 시간',(data.p95_ms/1000).toFixed(2)+'초'))+card('평가 API 추산','$'+Object.values(data.costs_usd).reduce((a,b)=>a+b,0).toFixed(3));
-$('ragas').innerHTML=Object.entries(data.ragas).map(([k,r])=>card(k,f(r.mean))+'').join('');
+$('stats').innerHTML=card('추천 답변',(data.status.all.recommend||0)+' / '+qs.filter(x=>!x.reject).length)+card('범위 판별 정답',data.reject_correct+' / '+qs.filter(x=>x.reject).length)+(data.replay?card('평가 방식','저장값 재생'):card('추정 P95 시간',(data.p95_ms/1000).toFixed(2)+'초'))+card('평가 API 추산','$'+(Object.values(data.costs_usd).reduce((a,b)=>a+b,0)+(data.multiturn?.cost_usd||0)+(data.multiturn_before?.cost_usd||0)+(data.multiturn_intermediate?.cost_usd||0)).toFixed(3));
+if(data.multiturn){
+ const {all,groups:multiGroups}=data.multiturn,pct=n=>(n*100).toFixed(2)+'%';
+ $('multi').hidden=false;
+ $('multiStats').innerHTML=card('TSR',pct(all.TSR))+card('JGA',pct(all.JGA))+card('대화 수',all.dialogues)+card('턴 수',all.turns);
+ for(const [name,run] of [['수정 전',data.multiturn_before],['중간 검증',data.multiturn_intermediate],['현재',data.multiturn]]){
+  if(!run)continue;
+  const row=run.all,tr=$('multiTable').tBodies[0].insertRow();
+  for(const value of [name,row.successes+' / '+row.dialogues,pct(row.TSR),row.exact_turns+' / '+row.turns,pct(row.JGA)])tr.insertCell().textContent=value;
+ }
+ const names={clarify:'조건 보충',add:'추가',change:'변경',remove:'삭제',reference:'문맥 참조',relax:'완화',mixed:'복합'};
+ for(const [group,row] of Object.entries(multiGroups)){
+  const tr=$('multiTable').tBodies[0].insertRow();
+  for(const value of [names[group]||group,row.successes+' / '+row.dialogues,pct(row.TSR),row.exact_turns+' / '+row.turns,pct(row.JGA)])tr.insertCell().textContent=value;
+ }
+}
+if(data.audit){
+ const a=data.audit.all,c=a.counts;
+ $('audit').hidden=false;
+ $('auditStats').innerHTML=card('직접 근거',c.full||0)+card('일부 근거',c.partial||0)+card('근거 부족',c.none||0)+card('1건 이상 직접 근거가 있는 질문',a.at_least_one+' / '+a.questions);
+}
+const diag=data.diagnostics;
+if(diag){
+ $('quality').hidden=false;
+ const ci=diag.intervals['P@3'];
+ $('coverage').textContent='Precision@3 구간 '+f(ci.lower)+' ~ '+f(ci.upper)+' · 정답 매물 없음 '+diag.no_positive.length+'건 · 그중 대안 안내 '+diag.alternatives.length+'건 · 같은 주소가 반복된 질문 '+diag.repeated_address+'건';
+ for(const [label,r] of Object.entries(diag.preferences)){
+  const tr=$('prefs').tBodies[0].insertRow();
+  for(const v of [label,r.scored+' / '+r.count,f(r['P@3']),f(r['nDCG@3'])])tr.insertCell().textContent=v;
+ }
+ for(const [label,r] of Object.entries(diag.paired_ragas)){
+  $('pairs').hidden=$('pairedTitle').hidden=false;
+  const tr=$('pairs').tBodies[0].insertRow();
+  for(const v of [label,r.delta.n,f(r.before),f(r.after),f(r.delta.lower)+' ~ '+f(r.delta.upper)])tr.insertCell().textContent=v;
+ }
+}
 if(data.replay){
  $('ragas').closest('section').hidden=true;
  document.querySelector('header p').textContent+=' 저장한 분석과 벡터를 재사용했습니다. 후속 질문 생성과 RAGAS 채점은 생략했습니다.';
@@ -50,8 +97,14 @@ function render(){
  const g=$('group').value,m=$('metric').value,q=$('term').value.trim().toLowerCase(),s=$('status').value;
  const list=qs.filter(x=>(g==='all'||x.group===g||(!x.reject&&x.split===g))&&(!s||x.status===s)&&[x.id,x.question,x.previous||''].join(' ').toLowerCase().includes(q));
  $('count').textContent=list.length+'건';
- $('scores').innerHTML=g==='reject'?'범위 판별은 추천 순위 평가에서 제외합니다.':'<tr><th>방식</th><th>사례 수</th>'+metrics.map(k=>'<th>'+(k==='hard@3'?'필수 충족률':k)+'</th>').join('')+'</tr>'+Object.entries(methods).map(([key,name])=>{
- const r=data.retrieval[key][g];return '<tr><td>'+name+'</td><td>'+r.count+'</td>'+metrics.map(k=>'<td '+(m===k?'class="bar hit" style="--v:'+100*r[k]+'%"':'')+'>'+f(r[k])+'</td>').join('')+'</tr>'}).join('');
+ const recommended=qs.filter(x=>x.status==='recommend' && (g==='all'||x.group===g||x.split===g));
+ $('ragas').innerHTML=Object.keys(data.ragas).map(k=>{
+  const values=recommended.map(x=>x.ragas[k]).filter(Number.isFinite);
+  const mean=values.length ? values.reduce((a,b)=>a+b,0)/values.length : null;
+  return card(k,f(mean)+'<br><small>'+values.length+' / '+recommended.length+'</small>');
+ }).join('');
+ $('scores').innerHTML=g==='reject'?'범위 판별은 추천 순위 평가에서 제외합니다.':'<tr><th>방식</th><th>채점 / 전체</th>'+metrics.map(k=>'<th>'+(k==='hard@3'?'필수 충족률':k)+'</th>').join('')+'</tr>'+Object.entries(methods).map(([key,name])=>{
+ const r=data.retrieval[key][g];return '<tr><td>'+name+'</td><td>'+r.scored+' / '+r.count+'</td>'+metrics.map(k=>'<td '+(m===k?'class="bar hit" style="--v:'+100*r[k]+'%"':'')+'>'+f(r[k])+'</td>').join('')+'</tr>'}).join('');
  $('rows').replaceChildren();
  for(const x of list){
  const d=document.createElement('details'),t=document.createElement('summary');
@@ -59,7 +112,13 @@ function render(){
  if(x.previous){const p=document.createElement('p');p.textContent='이전 질문　'+x.previous;d.append(p)}
  const a=document.createElement('table');
  for(const [key,row] of Object.entries(x.top)){const tr=a.insertRow();for(const value of [methods[key],row.ids.join(' · ')||'—',f(row.score)])tr.insertCell().textContent=value}
- d.append(a);$('rows').append(d)
+ d.append(a);
+ const grades=document.createElement('p'),answer=document.createElement('pre');
+ grades.textContent=Object.entries(x.ragas).map(([k,v])=>k+' '+f(v)).join(' · ');
+ if(x.evidence)grades.textContent+=' · 순위별 선호 근거 '+x.evidence.map(k=>({full:'충분',partial:'일부',none:'부족'})[k]).join(' / ');
+ answer.textContent=x.answer;
+ if(diag?.no_positive.includes(x.id))grades.textContent='규칙상 정답 매물 없음 · '+grades.textContent;
+ d.append(grades,answer);$('rows').append(d)
  }
 }
 document.querySelectorAll('input,select').forEach(x=>x.oninput=render);render();

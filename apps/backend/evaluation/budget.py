@@ -10,20 +10,34 @@ from openai import OpenAI
 
 from .benchmark import ROOT
 
-LIMIT = 10_000_000  # micro-USD
+LIMIT = min(10_000_000, int(os.getenv("EVAL_LIMIT_MICRO_USD", "10000000")))  # micro-USD
 LEDGER = ROOT / "api-cost.jsonl"
 MODEL = "gpt-6-luna"
 EMBED = "text-embedding-3-large"
 
 
+# Read only appended reservations and settlements while holding the ledger lock.
+_offset = 0
+_identity = None
+_latest = {}
+
+
 def account(event=None):
+    global _offset, _identity
     with LEDGER.open("a+") as file:
         fcntl.flock(file, fcntl.LOCK_EX)
-        file.seek(0)
-        latest = {}
+        stat = os.fstat(file.fileno())
+        identity = (stat.st_dev, stat.st_ino)
+        if identity != _identity or stat.st_size < _offset:
+            _latest.clear()
+            _offset = 0
+            _identity = identity
+        file.seek(_offset)
+        latest = _latest
         for line in file:
             entry = json.loads(line)
             latest[entry["id"]] = entry
+        _offset = file.tell()
         spent = sum(row["cost"] for row in latest.values())
         if event:
             if event["id"] not in latest and spent + event["cost"] > LIMIT:

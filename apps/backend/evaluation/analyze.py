@@ -42,7 +42,7 @@ def main():
     api = client("analysis")
     llm._client = lambda: api
     questions = load("questions.json")
-    assert len(questions) == 200
+    assert questions and len({q["id"] for q in questions}) == len(questions)
     (ROOT / "analysis").mkdir(exist_ok=True)
 
     def run(q):

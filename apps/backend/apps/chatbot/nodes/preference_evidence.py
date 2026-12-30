@@ -8,7 +8,12 @@ from .style_mapping import get_keywords_for_tag
 
 # Query the original description independently from the generated tags and summary.
 TERMS = {
-    "깔끔함": ("깔끔", "깨끗", "청결", "정돈"),
+    "깔끔함": ("깔끔", "깨끗", "청결"),
+    "럭셔리함": ("럭셔리", "고급", "하이엔드", "프리미엄"),
+    "세련됨": ("세련", "감각적", "스타일리시", "스타일리쉬", "트렌디"),
+    "리모델링": ("리모델링", "올수리", "전체 수리"),
+    "분리형원룸": ("분리형", "주방 분리", "주방이 분리", "공간 분리"),
+    "실용적임": ("공간 활용", "효율적", "실용적"),
     "채광좋음": ("채광", "햇살", "햇빛", "햇볕", "일조량", "해가 잘"),
     "조용함": ("조용", "한적", "고요", "소음 없음", "소음 없는", "소음 걱정 없는"),
     "넓은공간": ("넓은", "널찍", "넓고", "넓은 방"),
@@ -25,6 +30,7 @@ TERMS = {
 }
 # For ambiguous words, require the relevant positive claim in the same clause.
 POSITIVE = {
+    "럭셔리함": r"럭셔리|하이엔드|고급스|(?:고급|프리미엄)\s*(?:인테리어|마감|자재|주택|빌라|오피스텔|원룸|가구|스럽|아파트|레지던스|맨션|스튜디오|내장재)",
     "채광좋음": r"(채광|햇살|햇빛|햇볕|일조|해가|빛이).{0,10}(좋|잘|가득|풍부|우수|최고|굿|good|뛰어|훌륭|충분|밝|환하|쏟아|들어|확보|만점)",
     "조용함": r"조용|고요|한적|소음.{0,7}없|시끄럽지\s*않",
     "주차가능": r"주차.{0,6}(가능|무료|포함)",
@@ -129,11 +135,26 @@ def excerpt(line, match):
     return plain + ("…" if plain and plain[-1] in "서며게고" else "")
 
 
+def design_scope(quote):
+    """Specific room finishes and equipment only weakly support whole-home style."""
+    if re.search(
+        r"주방|화장실|욕실|바닥|자재|단열재|옵션|가전|가구|냉장고|붙박이|벽지|조명|도어|침대|타일",
+        quote,
+    ):
+        return 0
+    if re.search(
+        r"인테리어|내부|실내|분위기|디자인|꾸며|리모델링|스타일|컨셉|내외관", quote
+    ):
+        return 2
+    return 1
+
+
 def check(style, lines, tags):
     pattern = matcher(style)
     indirect = None
     denied = False
     quotes = []
+    design = style in ("럭셔리함", "세련됨")
     for line in lines:
         # Exclude misleading negatives even when a generated tag says otherwise.
         test = line
@@ -157,11 +178,14 @@ def check(style, lines, tags):
             ):
                 continue
             if style == "깔끔함" and re.search(
-                r"깔끔한 구조|깔끔한 생활|옵션이 깔끔|깔끔한 거래|깔끔한 대출", line
+                r"정리정돈|깔끔한 구조|깔끔한 생활|옵션이 깔끔|깔끔한 거래|깔끔한 대출",
+                line,
             ):
                 continue
             quote = excerpt(line, match)
-            if quote:
+            if design and quote and not design_scope(quote):
+                indirect = quote
+            elif quote:
                 quotes.append(quote)
         elif style in INDIRECT and (hint := re.search(INDIRECT[style], line)):
             indirect = hint.group()
@@ -172,8 +196,10 @@ def check(style, lines, tags):
             "kind": "direct",
             "quote": max(
                 quotes,
-                key=lambda q: bool(
-                    re.search("내부|실내|관리|상태|공간|투룸|원룸|방", q)
+                key=lambda q: (
+                    design_scope(q)
+                    if design
+                    else bool(re.search("내부|실내|관리|상태|공간|투룸|원룸|방", q))
                 ),
             ),
         }
@@ -207,6 +233,11 @@ def verify(state):
         return (
             -sum(e["kind"] == "conflict" for e in evidence),
             len(direct),
+            sum(
+                design_scope(e["quote"])
+                for k, e in items[str(row["land_num"])]["evidence"].items()
+                if k in ("럭셔리함", "세련됨") and e["kind"] == "direct"
+            ),
             sum(counts[q] == 1 for q in direct),
             sum(e["kind"] == "indirect" for e in evidence),
             sum(e["kind"] == "tag" for e in evidence),
@@ -262,10 +293,29 @@ def overview(state, ranks):
             lines.append(
                 f"표시한 매물의 등록 설명에서는 ‘{label}’에 대한 직접적인 근거를 찾지 못했어요."
             )
-    if not state.get("reference_ids") and not any(
-        e["kind"] == "direct"
-        for item in state["graph_results"][: len(ranks)]
-        for e in item.get("evidence", {}).values()
+    if len(styles) > 1:
+        joint = [
+            f"{rank}번"
+            for rank, item in zip(ranks, state["graph_results"])
+            if all(
+                item.get("evidence", {}).get(style, {}).get("kind") == "direct"
+                for style in styles
+            )
+        ]
+        lines.insert(
+            0,
+            f"모든 선호 조건의 근거가 함께 있는 매물은 {', '.join(joint)}이에요."
+            if joint
+            else "모든 선호 조건을 함께 확인한 매물이 없어 일부 조건에 맞는 대안을 보여드려요.",
+        )
+    if (
+        len(styles) == 1
+        and not state.get("reference_ids")
+        and not any(
+            e["kind"] == "direct"
+            for item in state["graph_results"][: len(ranks)]
+            for e in item.get("evidence", {}).values()
+        )
     ):
         lines.append("아래는 필수 조건을 만족하는 대안이에요.")
     if state.get("explicit_order"):
